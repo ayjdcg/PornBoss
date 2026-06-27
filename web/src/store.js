@@ -19,7 +19,7 @@ import {
   fetchConfig,
   fetchCollections,
 } from '@/api'
-import { normalizeIdolSort, normalizeJavSort } from '@/constants/jav'
+import { normalizeIdolSort, normalizeJavHasVideo, normalizeJavSort } from '@/constants/jav'
 import { normalizeVideoSort } from '@/constants/video'
 import { zh } from '@/utils/i18n'
 
@@ -146,6 +146,7 @@ const javListRequestKey = (state, directoryIds = directoryQueryIds(state)) => {
     effectiveSort,
     state.javRandomMode ? state.javRandomSeed || '' : '',
     directoryIds.join(','),
+    normalizeJavHasVideo(state.javHasVideo),
   ].join('|')
 }
 
@@ -194,12 +195,13 @@ export const useStore = create((set, get) => ({
   videoHideJav: true,
   javSort: 'recent',
   javTempSort: '',
+  javHasVideo: 'yes',
   randomMode: false,
   randomSeed: null,
   javRandomMode: false,
   javRandomSeed: null,
   viewMode: 'video', // video | jav
-  javTab: 'list', // list | idol | studio | series | collection
+  javTab: 'list', // list | idol | studio | series | collection | import
   javCollectionId: null,
   javCollectionName: '',
   javCollections: [],
@@ -363,6 +365,15 @@ export const useStore = create((set, get) => ({
     const normalized = normalizeJavSort(order, '')
     set({ javTempSort: normalized, javRandomMode: false, javRandomSeed: null })
   },
+  setJavHasVideo: (value) => {
+    set({
+      javHasVideo: normalizeJavHasVideo(value),
+      javPage: 1,
+      javTempSort: '',
+      javRandomMode: false,
+      javRandomSeed: null,
+    })
+  },
   clearRandomMode: () => set({ randomMode: false, randomSeed: null }),
   clearJavRandom: () => set({ javTempSort: '', javRandomMode: false, javRandomSeed: null }),
   setViewMode: (mode) => {
@@ -370,7 +381,7 @@ export const useStore = create((set, get) => ({
     set({ viewMode: mode, ...(mode === 'jav' ? { videoTempSort: '' } : { javTempSort: '' }) })
   },
   setJavTab: (tab) => {
-    if (tab !== 'list' && tab !== 'idol' && tab !== 'studio' && tab !== 'series' && tab !== 'collection') {
+    if (tab !== 'list' && tab !== 'idol' && tab !== 'studio' && tab !== 'series' && tab !== 'collection' && tab !== 'import') {
       return
     }
     set({ javTab: tab, javTempSort: '' })
@@ -842,6 +853,7 @@ export const useStore = create((set, get) => ({
       javTempSort,
       javRandomMode,
       javRandomSeed,
+      javHasVideo,
     } = get()
     const directoryIds = directoryQueryIds(get())
     const search = javSearchTerm || ''
@@ -866,6 +878,7 @@ export const useStore = create((set, get) => ({
         sort: javRandomMode ? 'random' : effectiveSort,
         seed: javRandomMode ? javRandomSeed : null,
         directoryIds,
+        hasVideo: javHasVideo,
       })
       if (reqId !== javLoadSeq || key !== javListRequestKey(get())) return
       const items = resp.items || []
@@ -908,6 +921,7 @@ export const useStore = create((set, get) => ({
         seriesId: state.javSeriesId,
         sort: effectiveSort,
         directoryIds,
+        hasVideo: state.javHasVideo,
       })
       if (
         loadReqId !== javLoadSeq ||

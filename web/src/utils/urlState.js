@@ -1,4 +1,4 @@
-import { normalizeJavSort } from '@/constants/jav'
+import { normalizeJavHasVideo, normalizeJavSort } from '@/constants/jav'
 import { normalizeVideoSort } from '@/constants/video'
 
 const RANDOM_SEED_MAX = 2147483646
@@ -63,7 +63,9 @@ export const parseUrlState = (searchString = window.location.search, options = {
             ? 'series'
             : rawJavTab === 'collection'
               ? 'collection'
-              : 'list',
+              : rawJavTab === 'import'
+                ? 'import'
+                : 'list',
     page: parseIntSafe(sp.get('page'), 1),
     search: (sp.get('search') || '').trim(),
     idolIds: parseIds(sp.get('idol_ids')),
@@ -75,6 +77,7 @@ export const parseUrlState = (searchString = window.location.search, options = {
     collectionId: parsePositiveInt(sp.get('collection_id')),
     collectionName: (sp.get('collection_name') || '').trim(),
     tempSort: javTempSort,
+    hasVideo: normalizeJavHasVideo(sp.get('has_video') || 'yes'),
     random: sp.get('random') === '1',
     seed: clampSeed(sp.get('seed')),
   }
@@ -95,7 +98,8 @@ export const buildUrlFromState = (state, basePath = window.location.pathname) =>
       state.jav.tab === 'idol' ||
       state.jav.tab === 'studio' ||
       state.jav.tab === 'series' ||
-      state.jav.tab === 'collection'
+      state.jav.tab === 'collection' ||
+      state.jav.tab === 'import'
     ) {
       sp.set('tab', state.jav.tab)
     }
@@ -109,6 +113,9 @@ export const buildUrlFromState = (state, basePath = window.location.pathname) =>
     if (state.jav.tab === 'list' && state.jav.studioId) {
       sp.set('studio_id', String(state.jav.studioId))
       if (state.jav.studioName) sp.set('studio_name', state.jav.studioName)
+    }
+    if (state.jav.tab === 'list' && state.jav.hasVideo && state.jav.hasVideo !== 'yes') {
+      sp.set('has_video', state.jav.hasVideo)
     }
     if (state.jav.tab === 'list' && state.jav.seriesId) {
       sp.set('series_id', String(state.jav.seriesId))
@@ -208,7 +215,9 @@ export const normalizeUrlStateFromStore = (store, tagsByName) => {
               ? 'series'
               : store.javTab === 'collection'
                 ? 'collection'
-                : 'list',
+                : store.javTab === 'import'
+                  ? 'import'
+                  : 'list',
       page:
         store.javTab === 'idol'
           ? store.idolPage
@@ -232,6 +241,7 @@ export const normalizeUrlStateFromStore = (store, tagsByName) => {
         (store.javTab === 'list' || store.javTab === 'collection') && !store.javRandomMode
           ? store.javTempSort || ''
           : '',
+      hasVideo: store.javTab === 'list' ? normalizeJavHasVideo(store.javHasVideo) : 'yes',
       random: (store.javTab === 'list' || store.javTab === 'collection') && store.javRandomMode,
       seed:
         (store.javTab === 'list' || store.javTab === 'collection') && store.javRandomMode

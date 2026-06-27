@@ -22,6 +22,7 @@ import {
   addJavsToCollection,
   removeJavsFromCollection,
   analyzeCollection,
+  deleteJavMetadata,
 } from '@/api'
 import CollectionPickerModal from '@/components/CollectionPickerModal'
 import CreateCollectionModal from '@/components/CreateCollectionModal'
@@ -33,6 +34,7 @@ import JavQueryEditorModal from '@/components/JavQueryEditorModal'
 import JavSettingsModal from '@/components/JavSettingsModal'
 import JavSeriesView from '@/components/JavSeriesView'
 import JavStudioView from '@/components/JavStudioView'
+import JavMetadataImportView from '@/components/JavMetadataImportView'
 import JavMetadataEditModal from '@/components/JavMetadataEditModal'
 import JavTagModal from '@/components/JavTagModal'
 import JavVideoPickerModal from '@/components/JavVideoPickerModal'
@@ -44,6 +46,7 @@ import Toast from '@/components/Toast'
 import TopBar from '@/components/TopBar'
 import VideoSettingsModal from '@/components/VideoSettingsModal'
 import VideoScreenshotsModal from '@/components/VideoScreenshotsModal'
+import JavRelatedImagesModal from '@/components/JavRelatedImagesModal'
 import VideoMarkersModal from '@/components/VideoMarkersModal'
 import VideoTagModal from '@/components/VideoTagModal'
 import VideoView from '@/components/VideoView'
@@ -129,10 +132,12 @@ export default function App() {
     javSeriesName,
     javSort,
     javTempSort,
+    javHasVideo,
     javRandomMode,
     javRandomSeed,
     idolSort,
     setJavTempSort,
+    setJavHasVideo,
     loadJavs,
     loadMoreJavs,
     javItems,
@@ -209,6 +214,7 @@ export default function App() {
   const [locationPickerChoices, setLocationPickerChoices] = useState([])
   const [locationPickerAction, setLocationPickerAction] = useState('play')
   const [screenshotsVideo, setScreenshotsVideo] = useState(null)
+  const [relatedImagesJavItem, setRelatedImagesJavItem] = useState(null)
   const [markersVideo, setMarkersVideo] = useState(null)
   const [searchInput, setSearchInput] = useState('')
   const [javSearchInput, setJavSearchInput] = useState('')
@@ -584,6 +590,24 @@ export default function App() {
     [isVideoOpenable]
   )
 
+  const handleJavOpenRelatedImages = useCallback((item) => {
+    const code = String(item?.code || '').trim()
+    if (!code) return
+    setRelatedImagesJavItem(item)
+  }, [])
+
+  const handleOpenVideoScreenshots = useCallback((video) => {
+    setScreenshotsVideo(video)
+  }, [])
+
+  const closeScreenshotsModal = useCallback(() => {
+    setScreenshotsVideo(null)
+  }, [])
+
+  const closeRelatedImagesModal = useCallback(() => {
+    setRelatedImagesJavItem(null)
+  }, [])
+
   const handleJavOpenMarkers = useCallback(
     (video, item) => {
       const videos = item?.videos || (video ? [video] : [])
@@ -756,11 +780,12 @@ export default function App() {
         random: randomOverride,
         seed: seedOverride,
         tempSort: tempSortOverride,
+        hasVideo: hasVideoOverride,
       } = options
       const sp = new URLSearchParams()
       sp.set('view', 'jav')
       const tab = tabOverride ?? javTab
-      if (tab === 'idol' || tab === 'studio' || tab === 'series' || tab === 'collection') {
+      if (tab === 'idol' || tab === 'studio' || tab === 'series' || tab === 'collection' || tab === 'import') {
         sp.set('tab', tab)
       }
       const searchVal = (searchOverride ?? javSearchTerm).trim()
@@ -794,6 +819,11 @@ export default function App() {
         if (seriesName) {
           sp.set('series_name', seriesName)
         }
+      }
+      const hasHasVideoOverride = Object.prototype.hasOwnProperty.call(options, 'hasVideo')
+      const hasVideoVal = hasHasVideoOverride ? hasVideoOverride : javHasVideo
+      if (tab === 'list' && hasVideoVal && hasVideoVal !== 'yes') {
+        sp.set('has_video', hasVideoVal)
       }
       const hasCollectionIdOverride = Object.prototype.hasOwnProperty.call(options, 'collectionId')
       const collectionId = hasCollectionIdOverride ? collectionIdOverride : javCollectionId
@@ -852,6 +882,7 @@ export default function App() {
       javSearchTerm,
       javTab,
       javTags,
+      javHasVideo,
       javRandomMode,
       javRandomSeed,
     ]
@@ -924,6 +955,7 @@ export default function App() {
           seriesPage: jav.tab === 'series' ? jav.page : 1,
           javTempSort:
             (jav.tab !== 'list' && jav.tab !== 'collection') || jav.random ? '' : jav.tempSort,
+          javHasVideo: jav.tab === 'list' ? jav.hasVideo : 'yes',
           javSelectMode: false,
           javSelectedIds: [],
         })
@@ -1045,6 +1077,8 @@ export default function App() {
       loadJavStudios()
     } else if (javTab === 'series') {
       loadJavSeries()
+    } else if (javTab === 'import') {
+      // dedicated page, no list fetch
     } else if (javTab === 'collection' && !javCollectionId) {
       loadCollections()
     } else {
@@ -1062,6 +1096,7 @@ export default function App() {
     javTags,
     javStudioId,
     javSeriesId,
+    javHasVideo,
     javSort,
     javTempSort,
     javRandomMode,
@@ -1095,6 +1130,8 @@ export default function App() {
         loadJavStudios({ force: true })
       } else if (tab === 'series') {
         loadJavSeries({ force: true })
+      } else if (tab === 'import') {
+        return
       } else if (tab === 'collection' && !javCollectionId) {
         loadCollections()
       } else {
@@ -1470,6 +1507,11 @@ export default function App() {
           const label = javSeriesName || loadedSeriesName || `#${javSeriesId}`
           parts.push(zh(`系列: ${label}`, `Series: ${label}`))
         }
+        if (javHasVideo === 'no') {
+          parts.push(zh('来源: 仅信息', 'Source: metadata only'))
+        } else if (javHasVideo === 'all') {
+          parts.push(zh('来源: 全部', 'Source: all'))
+        }
       }
       const searchLabel = (javSearchTerm || '').trim()
       if (searchLabel) parts.push(zh(`搜索: ${searchLabel}`, `Search: ${searchLabel}`))
@@ -1497,6 +1539,7 @@ export default function App() {
     javStudioName,
     javSeriesId,
     javSeriesName,
+    javHasVideo,
     javItems,
     javTagNameMap,
     javSearchTerm,
@@ -2105,7 +2148,11 @@ export default function App() {
 
   const handleSwitchToJav = () => {
     const targetTab =
-      javTab === 'idol' || javTab === 'studio' || javTab === 'series' || javTab === 'collection'
+      javTab === 'idol' ||
+      javTab === 'studio' ||
+      javTab === 'series' ||
+      javTab === 'collection' ||
+      javTab === 'import'
         ? javTab
         : 'list'
     useStore.setState({ viewMode: 'jav', videoTempSort: '', javTab: targetTab, javTempSort: '' })
@@ -2122,7 +2169,9 @@ export default function App() {
             ? 'series'
             : tab === 'collection'
               ? 'collection'
-              : 'list'
+              : tab === 'import'
+                ? 'import'
+                : 'list'
     const javGridLike = nextTab === 'list' || nextTab === 'collection'
     const shouldResetRandomList = javGridLike && javRandomMode
     const shouldClearSearch = javGridLike || nextTab !== javTab || shouldResetRandomList
@@ -2162,6 +2211,57 @@ export default function App() {
     useStore.setState(updates)
     forceReloadJavByTab(nextTab)
   }
+
+  const handleViewImportedInCatalog = useCallback(
+    (code, metadataOnly = true) => {
+      const savedCode = String(code || '').trim()
+      if (!savedCode) return
+      useStore.setState({
+        javTab: 'list',
+        javHasVideo: metadataOnly ? 'no' : 'all',
+        javSearchTerm: savedCode,
+        javPage: 1,
+        javTempSort: '',
+        javRandomMode: false,
+        javRandomSeed: null,
+        javIdolIds: [],
+        javTags: [],
+        javStudioId: null,
+        javStudioName: '',
+        javSeriesId: null,
+        javSeriesName: '',
+        javSelectMode: false,
+        javSelectedIds: [],
+      })
+      setJavSearchInput(savedCode)
+      forceReloadJavByTab('list')
+    },
+    [forceReloadJavByTab, setJavSearchInput]
+  )
+
+  const handleDeleteJavMetadata = useCallback(
+    async (item) => {
+      const id = Number(item?.id)
+      if (!Number.isFinite(id) || id <= 0) return
+      const code = String(item?.code || '').trim()
+      const ok = window.confirm(
+        zh(
+          `确定删除${code ? ` ${code} ` : ' '}这条图鉴信息？可在「图鉴入库」页的回收站恢复。`,
+          `Delete${code ? ` ${code} ` : ' '}this catalog entry? Restore it from trash on the Import page.`
+        )
+      )
+      if (!ok) return
+      try {
+        await deleteJavMetadata(id)
+        loadJavs({ force: true })
+      } catch (e) {
+        useStore.setState({
+          javError: e.message || zh('删除失败', 'Delete failed'),
+        })
+      }
+    },
+    [loadJavs]
+  )
 
   const handleToggleMode = () => {
     if (isJavMode) {
@@ -2362,7 +2462,9 @@ export default function App() {
           ? seriesError
           : javTab === 'collection' && !javCollectionId
             ? javCollectionsError
-            : javError
+            : javTab === 'import'
+              ? null
+              : javError
     : error
   const showDirectorySetupHint =
     hydrated &&
@@ -2383,7 +2485,9 @@ export default function App() {
           ? seriesLoading
           : javTab === 'collection' && !javCollectionId
             ? javCollectionsLoading
-            : javLoading
+            : javTab === 'import'
+              ? false
+              : javLoading
   const javVideoPickerTitle =
     javVideoPickerAction === 'open'
       ? alternatePlayer === 'mpv'
@@ -2606,6 +2710,7 @@ export default function App() {
                 openFileLabel={alternatePlayerLabel}
                 onRevealFile={handleJavRevealFile}
                 onOpenScreenshots={handleJavOpenScreenshots}
+                onOpenRelatedImages={handleJavOpenRelatedImages}
                 onOpenMarkers={handleJavOpenMarkers}
                 onIdolClick={handleJavIdolClick}
                 onStudioClick={handleSelectStudio}
@@ -2659,6 +2764,11 @@ export default function App() {
               loadingMore={seriesLoadingMore}
               hasMore={seriesWaterfallHasMore}
             />
+          ) : javTab === 'import' ? (
+            <JavMetadataImportView
+              javMetadataLanguage={javMetadataLanguage}
+              onViewInCatalog={handleViewImportedInCatalog}
+            />
           ) : (
             <JavView
               javPage={javPage}
@@ -2682,6 +2792,7 @@ export default function App() {
               openFileLabel={alternatePlayerLabel}
               onRevealFile={handleJavRevealFile}
               onOpenScreenshots={handleJavOpenScreenshots}
+              onOpenRelatedImages={handleJavOpenRelatedImages}
               onOpenMarkers={handleJavOpenMarkers}
               onIdolClick={handleJavIdolClick}
               onStudioClick={handleSelectStudio}
@@ -2694,11 +2805,14 @@ export default function App() {
               onToggleJavSelect={toggleJavSelected}
               onOpenAddToCollection={() => openCollectionPicker(javSelectedIds)}
               onAddJavToCollection={handleAddSingleJavToCollection}
+              onDeleteMetadata={handleDeleteJavMetadata}
               waterfallMode={waterfallModes.jav}
               onWaterfallModeChange={(enabled) => setWaterfallMode('jav', enabled)}
               onLoadMore={loadMoreJavs}
               loadingMore={javLoadingMore}
               hasMore={javWaterfallHasMore}
+              javHasVideo={javHasVideo}
+              onJavHasVideoChange={setJavHasVideo}
             />
           )
         ) : (
@@ -2727,7 +2841,7 @@ export default function App() {
             revealFile={handleRevealVideoFile}
             alternatePlayerLabel={alternatePlayerLabel}
             setTagPickerFor={openTagEditor}
-            onOpenScreenshots={setScreenshotsVideo}
+            onOpenScreenshots={handleOpenVideoScreenshots}
             onOpenMarkers={setMarkersVideo}
             onTagClick={handleVideoTagClick}
             waterfallMode={waterfallModes.video}
@@ -2770,9 +2884,11 @@ export default function App() {
       <VideoScreenshotsModal
         video={screenshotsVideo}
         playerHotkeys={config?.player_hotkeys}
-        onClose={() => setScreenshotsVideo(null)}
+        onClose={closeScreenshotsModal}
         onPlayAtTime={playVideoFromTime}
       />
+
+      <JavRelatedImagesModal item={relatedImagesJavItem} onClose={closeRelatedImagesModal} />
 
       <VideoMarkersModal
         video={markersVideo}

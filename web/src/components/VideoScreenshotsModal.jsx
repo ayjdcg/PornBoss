@@ -38,6 +38,7 @@ export default function VideoScreenshotsModal({ video, playerHotkeys, onClose, o
     setItems([])
     setPreviewItem(null)
     setDeletingName('')
+
     fetchVideoScreenshots(video.id)
       .then((nextItems) => {
         if (!cancelled) setItems(nextItems)

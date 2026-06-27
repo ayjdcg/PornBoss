@@ -26,7 +26,9 @@ type JavMetadataPatch struct {
 	SeriesID    *int64
 	SeriesName  string
 	ClearSeries bool
-	TagIDs      []int64 // nil = leave tags unchanged; non-nil replaces all tag associations
+	TagIDs      []int64  // nil = leave tags unchanged; non-nil replaces all tag associations
+	IdolIDs     []int64  // nil = leave idols unchanged; non-nil replaces idols for current metadata language
+	IdolNames   []string // new idol names to create and link when IdolIDs is non-nil
 	Lock        *bool
 }
 
@@ -176,6 +178,12 @@ func PatchJavMetadata(ctx context.Context, javID int64, patch JavMetadataPatch, 
 			}
 		}
 
+		if patch.IdolIDs != nil {
+			if err := replaceJavIdolsForLanguageTx(tx, rec.ID, isEnglish, patch.IdolIDs, patch.IdolNames); err != nil {
+				return err
+			}
+		}
+
 		if len(updates) > 0 {
 			if err := tx.Model(&models.Jav{}).Where("id = ?", rec.ID).Updates(updates).Error; err != nil {
 				return fmt.Errorf("update jav metadata: %w", err)
@@ -193,7 +201,9 @@ func PatchJavMetadata(ctx context.Context, javID int64, patch JavMetadataPatch, 
 }
 
 func loadJavForResponse(ctx context.Context, javID int64, isEnglish bool) (*models.Jav, error) {
-	query := common.DB.WithContext(ctx).Preload("Studio")
+	query := common.DB.WithContext(ctx).
+		Preload("Studio").
+		Preload("Idols", "COALESCE(is_english, 0) = ?", isEnglish)
 	if isEnglish {
 		query = query.Preload("SeriesEn")
 	} else {
@@ -215,6 +225,64 @@ func javTagMapProviderForTag(tag models.JavTag) int {
 		return int(jav.ProviderUser)
 	}
 	return int(normalizeJavTagProvider(jav.PreferredProvider()))
+}
+
+func replaceJavIdolsForLanguageTx(tx *gorm.DB, javID int64, isEnglish bool, idolIDs []int64, newNames []string) error {
+	if javID == 0 {
+		return errors.New("jav id cannot be zero")
+	}
+	cleanIDs := uniqueInt64s(idolIDs)
+	idolByID := make(map[int64]models.JavIdol, len(cleanIDs))
+	if len(cleanIDs) > 0 {
+		var idolRecords []models.JavIdol
+		if err := tx.Where("id IN ? AND COALESCE(is_english, 0) = ?", cleanIDs, isEnglish).Find(&idolRecords).Error; err != nil {
+			return fmt.Errorf("find jav idols: %w", err)
+		}
+		if len(idolRecords) != len(cleanIDs) {
+			return errors.New("invalid idol_id")
+		}
+		for _, idol := range idolRecords {
+			idolByID[idol.ID] = idol
+		}
+	}
+	created, err := ensureJavIdolsTx(tx, newNames, isEnglish)
+	if err != nil {
+		return err
+	}
+	for _, idol := range created {
+		if idol.ID > 0 {
+			idolByID[idol.ID] = idol
+			cleanIDs = append(cleanIDs, idol.ID)
+		}
+	}
+	cleanIDs = uniqueInt64s(cleanIDs)
+
+	subquery := tx.Model(&models.JavIdol{}).
+		Select("id").
+		Where("COALESCE(is_english, 0) = ?", isEnglish)
+	if err := tx.Where("jav_id = ? AND jav_idol_id IN (?)", javID, subquery).
+		Delete(&models.JavIdolMap{}).Error; err != nil {
+		return fmt.Errorf("delete jav idol maps: %w", err)
+	}
+	if len(cleanIDs) == 0 {
+		return nil
+	}
+	now := time.Now()
+	rows := make([]models.JavIdolMap, 0, len(cleanIDs))
+	for _, idolID := range cleanIDs {
+		if _, ok := idolByID[idolID]; !ok {
+			return errors.New("invalid idol_id")
+		}
+		rows = append(rows, models.JavIdolMap{
+			JavID:     javID,
+			JavIdolID: idolID,
+			CreatedAt: now,
+		})
+	}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
+		return fmt.Errorf("insert jav idol maps: %w", err)
+	}
+	return nil
 }
 
 func replaceJavAllTagsTx(tx *gorm.DB, javID int64, tagIDs []int64) error {

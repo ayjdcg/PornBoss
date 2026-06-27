@@ -215,6 +215,62 @@ export async function deleteVideoScreenshot(videoId, name) {
   }
 }
 
+export async function fetchJavImages(code) {
+  const res = await fetch(`/jav/codes/${encodeURIComponent(code)}/images`)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('加载相关图片失败', 'Failed to load related images'))
+  }
+  const data = await res.json()
+  return {
+    items: Array.isArray(data?.items) ? data.items : [],
+    path: String(data?.path || '').trim(),
+  }
+}
+
+export async function deleteJavImage(code, name) {
+  const res = await fetch(`/jav/codes/${encodeURIComponent(code)}/images/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('删除图片失败', 'Failed to delete image'))
+  }
+}
+
+export async function revealJavImagesFolder(code) {
+  const res = await fetch(`/jav/codes/${encodeURIComponent(code)}/images/reveal`, {
+    method: 'POST',
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('打开文件夹失败', 'Failed to open folder'))
+  }
+  const data = await res.json().catch(() => ({}))
+  return String(data?.path || '').trim()
+}
+
+export async function downloadJavImages(code, urls, { allowLarge = false, referer = '' } = {}) {
+  const body = { urls, allow_large: allowLarge }
+  const trimmedReferer = String(referer || '').trim()
+  if (trimmedReferer) body.referer = trimmedReferer
+  const res = await fetch(`/jav/codes/${encodeURIComponent(code)}/images/download`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('下载图片失败', 'Failed to download images'))
+  }
+  const data = await res.json()
+  return {
+    downloaded: Array.isArray(data?.downloaded) ? data.downloaded : [],
+    failed: Array.isArray(data?.failed) ? data.failed : [],
+    large: Array.isArray(data?.large) ? data.large : [],
+  }
+}
+
 export async function fetchVideoMarkers(videoId) {
   const res = await fetch(`/videos/${videoId}/markers`)
   if (!res.ok) {
@@ -330,6 +386,8 @@ export async function fetchJavs({
   sort = '',
   seed = null,
   directoryIds = [],
+  hasVideo = '',
+  deleted = '',
 } = {}) {
   const params = new URLSearchParams()
   params.set('limit', String(limit))
@@ -343,12 +401,43 @@ export async function fetchJavs({
   if (sort) params.set('sort', sort)
   if (seed != null) params.set('seed', String(seed))
   if (directoryIds.length) params.set('directory_ids', directoryIds.join(','))
+  if (hasVideo && hasVideo !== 'yes') params.set('has_video', hasVideo)
+  if (deleted) params.set('deleted', deleted)
   const res = await fetch(`/jav?${params.toString()}`)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.error || zh('加载 JAV 失败', 'Failed to load JAV'))
   }
   return res.json()
+}
+
+export async function fetchJavMetadataByCode(code) {
+  const res = await fetch('/jav/fetch', {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ code: String(code || '').trim() }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('抓取 JAV 信息失败', 'Failed to fetch JAV metadata'))
+  }
+  return res.json()
+}
+
+export async function deleteJavMetadata(id) {
+  const res = await fetch(`/jav/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('删除失败', 'Delete failed'))
+  }
+}
+
+export async function restoreJavMetadata(id) {
+  const res = await fetch(`/jav/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('恢复失败', 'Restore failed'))
+  }
 }
 
 export async function fetchJavTags({ directoryIds = [] } = {}) {

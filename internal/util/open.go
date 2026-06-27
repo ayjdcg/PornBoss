@@ -30,6 +30,18 @@ func RevealFile(path string) error {
 	return nil
 }
 
+// OpenFolder opens a directory in the system file manager.
+func OpenFolder(path string) error {
+	cmd, err := buildOpenCommand(path, false)
+	if err != nil {
+		return err
+	}
+	if err := startCommand(cmd, "open folder"); err != nil {
+		return fmt.Errorf("open folder: %w", err)
+	}
+	return nil
+}
+
 func startCommand(cmd *exec.Cmd, label string) error {
 	logging.Info("%s command: %v", label, cmd.Args)
 	if err := cmd.Start(); err != nil {

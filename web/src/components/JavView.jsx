@@ -4,7 +4,7 @@ import { useState } from 'react'
 import JavGrid from '@/components/JavGrid'
 import Pagination from '@/components/Pagination'
 import WaterfallLoader from '@/components/WaterfallLoader'
-import { JAV_SORT_OPTIONS, findSortOption, reverseSortValue, sortLabelParts } from '@/constants/jav'
+import { JAV_HAS_VIDEO_OPTIONS, JAV_SORT_OPTIONS, findSortOption, reverseSortValue, sortLabelParts } from '@/constants/jav'
 import { zh } from '@/utils/i18n'
 
 function SortText({ option, value, className = '' }) {
@@ -46,6 +46,7 @@ export default function JavView({
   openFileLabel,
   onRevealFile,
   onOpenScreenshots,
+  onOpenRelatedImages,
   onOpenMarkers,
   javSelectMode = false,
   onJavSelectModeChange,
@@ -55,11 +56,14 @@ export default function JavView({
   onOpenAddToCollection,
   onAddJavToCollection,
   onRemoveFromCurrentCollection,
+  onDeleteMetadata,
   waterfallMode,
   onWaterfallModeChange,
   onLoadMore,
   loadingMore,
   hasMore,
+  javHasVideo = 'yes',
+  onJavHasVideoChange,
 }) {
   const contentClass = javRandomMode ? 'mt-4' : ''
   const [sortAnchorEl, setSortAnchorEl] = useState(null)
@@ -84,6 +88,27 @@ export default function JavView({
 
   return (
     <>
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-gray-500">{zh('来源', 'Source')}</span>
+        {JAV_HAS_VIDEO_OPTIONS.map((option) => {
+          const active = javHasVideo === option.value
+          const label = zh(option.label[0], option.label[1])
+          return (
+            <button
+              key={option.value}
+              type="button"
+              onClick={() => onJavHasVideoChange?.(option.value)}
+              className={`rounded-md border px-2 py-1 text-xs shadow-sm ${
+                active
+                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                  : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
+              }`}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </div>
       {!javRandomMode && (
         <div className="sticky-pagination mb-4 grid gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center">
           <div className="hidden md:block" />
@@ -223,11 +248,13 @@ export default function JavView({
             openFileLabel={openFileLabel}
             onRevealFile={onRevealFile}
             onOpenScreenshots={onOpenScreenshots}
+            onOpenRelatedImages={onOpenRelatedImages}
             onOpenMarkers={onOpenMarkers}
             selectionEnabled={selectionEnabled}
             selectedJavIds={selectedArr}
             onToggleJavSelect={onToggleJavSelect}
             onAddJavToCollection={onAddJavToCollection}
+            onDeleteMetadata={onDeleteMetadata}
           />
         </div>
       )}

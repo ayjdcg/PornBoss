@@ -28,6 +28,7 @@ func postJavNLQuery(c *gin.Context) {
 		Limit        int     `json:"limit"`
 		Offset       int     `json:"offset"`
 		Sort         string  `json:"sort"`
+		HasVideo     string  `json:"has_video"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid payload"})
@@ -110,7 +111,7 @@ func postJavNLQuery(c *gin.Context) {
 		sort = "recent"
 	}
 	dirIDs := req.DirectoryIDs
-	items, total, err := dbpkg.SearchJav(c.Request.Context(), idolIDs, tagIDs, strings.TrimSpace(plan.Search), sort, limit, offset, nil, dirIDs, req.CollectionID, studioID, 0)
+	items, total, err := dbpkg.SearchJav(c.Request.Context(), idolIDs, tagIDs, strings.TrimSpace(plan.Search), sort, limit, offset, nil, dirIDs, req.CollectionID, studioID, 0, strings.TrimSpace(req.HasVideo), "")
 	if err != nil {
 		logging.Error("nl SearchJav: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})

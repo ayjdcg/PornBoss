@@ -193,6 +193,14 @@ export default function TopBar({
                     >
                       {zh('合集', 'Collections')}
                     </Button>
+                    <Button
+                      variant={javTab === 'import' ? 'contained' : 'outlined'}
+                      onClick={() => onSwitchJavTab('import')}
+                    >
+                      {zh('图鉴入库', 'Import')}
+                    </Button>
+                    {javTab !== 'import' ? (
+                    <>
                     <form
                       onSubmit={onSubmitJavSearch}
                       className="flex items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm"
@@ -263,6 +271,24 @@ export default function TopBar({
                         <LocalOfferOutlinedIcon fontSize="small" />
                       </Button>
                     </Tooltip>
+                    </>
+                    ) : (
+                    <Tooltip title={zh('标签管理', 'Tag management')} arrow>
+                      <Button
+                        variant="outlined"
+                        onClick={onOpenJavTagModal}
+                        aria-label={zh('标签管理', 'Tag management')}
+                        sx={{
+                          minWidth: 36,
+                          width: 36,
+                          height: 36,
+                          p: 0,
+                        }}
+                      >
+                        <LocalOfferOutlinedIcon fontSize="small" />
+                      </Button>
+                    </Tooltip>
+                    )}
                   </div>
                 ) : (
                   <>

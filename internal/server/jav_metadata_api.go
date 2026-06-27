@@ -19,16 +19,18 @@ func patchJavMetadata(c *gin.Context) {
 	}
 
 	var req struct {
-		Title       *string `json:"title"`
-		TitleEn     *string `json:"title_en"`
-		StudioID    *int64  `json:"studio_id"`
-		StudioName  string  `json:"studio_name"`
-		ClearStudio bool    `json:"clear_studio"`
-		SeriesID    *int64  `json:"series_id"`
-		SeriesName  string  `json:"series_name"`
-		ClearSeries bool    `json:"clear_series"`
-		TagIDs      []int64 `json:"tag_ids"`
-		Lock        *bool   `json:"lock"`
+		Title       *string  `json:"title"`
+		TitleEn     *string  `json:"title_en"`
+		StudioID    *int64   `json:"studio_id"`
+		StudioName  string   `json:"studio_name"`
+		ClearStudio bool     `json:"clear_studio"`
+		SeriesID    *int64   `json:"series_id"`
+		SeriesName  string   `json:"series_name"`
+		ClearSeries bool     `json:"clear_series"`
+		TagIDs      []int64  `json:"tag_ids"`
+		IdolIDs     []int64  `json:"idol_ids"`
+		IdolNames   []string `json:"idol_names"`
+		Lock        *bool    `json:"lock"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid payload"})
@@ -52,6 +54,8 @@ func patchJavMetadata(c *gin.Context) {
 		SeriesName:  req.SeriesName,
 		ClearSeries: req.ClearSeries,
 		TagIDs:      req.TagIDs,
+		IdolIDs:     req.IdolIDs,
+		IdolNames:   req.IdolNames,
 		Lock:        req.Lock,
 	}
 

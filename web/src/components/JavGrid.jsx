@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { IconButton, Popper, Tooltip } from '@mui/material'
 import Fade from '@mui/material/Fade'
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import LocalOfferOutlinedIcon from '@mui/icons-material/LocalOfferOutlined'
@@ -11,6 +12,7 @@ import AutoAwesomeOutlinedIcon from '@mui/icons-material/AutoAwesomeOutlined'
 import LibraryBooksOutlinedIcon from '@mui/icons-material/LibraryBooksOutlined'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
+import CollectionsOutlinedIcon from '@mui/icons-material/CollectionsOutlined'
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import SearchIcon from '@mui/icons-material/Search'
 import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined'
@@ -89,11 +91,13 @@ export default function JavGrid({
   openFileLabel,
   onRevealFile,
   onOpenScreenshots,
+  onOpenRelatedImages,
   onOpenMarkers,
   selectionEnabled = false,
   selectedJavIds = [],
   onToggleJavSelect,
   onAddJavToCollection,
+  onDeleteMetadata,
 }) {
   const directoryIds = useStore(directoryQueryIds)
   const javMetadataLanguage = useStore((state) =>
@@ -175,6 +179,7 @@ export default function JavGrid({
             openFileLabel={openFileLabel}
             onRevealFile={onRevealFile}
             onOpenScreenshots={onOpenScreenshots}
+            onOpenRelatedImages={onOpenRelatedImages}
             onOpenMarkers={onOpenMarkers}
             loadIdolPreview={loadIdolPreview}
             onOpenCoverPreview={setCoverPreview}
@@ -186,6 +191,7 @@ export default function JavGrid({
             selected={selectedSet.has(Number(item.id))}
             onToggleSelect={onToggleJavSelect}
             onAddToCollection={onAddJavToCollection}
+            onDeleteMetadata={onDeleteMetadata}
             onAskAi={(item) => {
               const c = String(item?.code || '').trim()
               if (c) setCodeInsightCode(c)
@@ -647,6 +653,7 @@ function JavCard({
   openFileLabel,
   onRevealFile,
   onOpenScreenshots,
+  onOpenRelatedImages,
   onOpenMarkers,
   loadIdolPreview,
   onOpenCoverPreview,
@@ -658,6 +665,7 @@ function JavCard({
   selected = false,
   onToggleSelect,
   onAddToCollection,
+  onDeleteMetadata,
   onAskAi,
 }) {
   const primaryVideo = useMemo(() => (item?.videos || [])[0], [item])
@@ -706,6 +714,7 @@ function JavCard({
   )
   const canOpen = openableVideos.length > 0
   const code = item?.code?.trim()
+  const canViewRelatedImages = Boolean(code)
   const encodedCode = code ? encodeURIComponent(code) : ''
   const externalLinks = encodedCode
     ? [
@@ -758,6 +767,12 @@ function JavCard({
     event.stopPropagation()
     if (!canOpen) return
     onOpenScreenshots?.(openableVideos[0] || primaryVideo, item)
+  }
+
+  const handleOpenRelatedImages = (event) => {
+    event.stopPropagation()
+    if (!canViewRelatedImages) return
+    onOpenRelatedImages?.(item)
   }
 
   const handleOpenMarkers = (event) => {
@@ -947,6 +962,11 @@ function JavCard({
             {item?.code || zh('未知番号', 'Unknown code')}
           </div>
         )}
+        {item?.metadata_only ? (
+          <span className="absolute left-2 top-2 z-10 rounded bg-amber-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow">
+            {zh('仅信息', 'Info only')}
+          </span>
+        ) : null}
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 text-white opacity-0 transition-opacity group-hover:opacity-100">
           <button
             onClick={handlePlay}
@@ -967,7 +987,7 @@ function JavCard({
             </svg>
           </button>
         </div>
-        {cover || canOpen ? (
+        {cover || canOpen || canViewRelatedImages ? (
           <div className="absolute bottom-2 left-2 z-10 flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
             {cover ? (
               <button
@@ -980,17 +1000,17 @@ function JavCard({
                 <SearchIcon className="h-5 w-5 text-white" fontSize="inherit" />
               </button>
             ) : null}
-            {/*{canOpen ? (*/}
-            {/*  <button*/}
-            {/*    type="button"*/}
-            {/*    onClick={handleOpenMarkers}*/}
-            {/*    title={zh('时间点标记', 'Timeline markers')}*/}
-            {/*    aria-label={zh('时间点标记', 'Timeline markers')}*/}
-            {/*    className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-600/90 text-white shadow-lg shadow-black/60 hover:bg-amber-500"*/}
-            {/*  >*/}
-            {/*    <FlagOutlinedIcon className="h-5 w-5 text-white" fontSize="inherit" />*/}
-            {/*  </button>*/}
-            {/*) : null}*/}
+            {canViewRelatedImages ? (
+              <button
+                type="button"
+                onClick={handleOpenRelatedImages}
+                title={zh('相关图片', 'Related images')}
+                aria-label={zh('相关图片', 'Related images')}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-700/90 text-white shadow-lg shadow-black/60 hover:bg-emerald-600"
+              >
+                <CollectionsOutlinedIcon className="h-5 w-5 text-white" fontSize="inherit" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={handleOpenScreenshots}
@@ -1256,6 +1276,21 @@ function JavCard({
                 className={`h-6 w-6 text-indigo-700 ${collectionNames.length ? 'ring-1 ring-emerald-400/90 ring-offset-1' : ''}`}
               >
                 <LibraryBooksOutlinedIcon fontSize="inherit" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          {item?.metadata_only && typeof onDeleteMetadata === 'function' && Number(item?.id) > 0 ? (
+            <Tooltip title={zh('删除图鉴信息', 'Delete catalog entry')}>
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onDeleteMetadata(item)
+                }}
+                aria-label={zh('删除图鉴信息', 'Delete catalog entry')}
+                className="h-6 w-6 text-rose-700"
+              >
+                <DeleteOutlineIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
           ) : null}

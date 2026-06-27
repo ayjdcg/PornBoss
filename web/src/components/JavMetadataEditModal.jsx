@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined'
 
-import { fetchJavSeries, createJavTag } from '@/api'
+import { fetchJavIdols, fetchJavSeries, createJavTag } from '@/api'
 import { isUserJavTag } from '@/constants/jav'
 import { zh } from '@/utils/i18n'
 
@@ -12,6 +12,22 @@ async function fetchAllJavSeries({ directoryIds = [] } = {}) {
   const items = []
   while (offset < total) {
     const resp = await fetchJavSeries({ limit: pageSize, offset, directoryIds })
+    const batch = Array.isArray(resp?.items) ? resp.items : []
+    total = Number.isFinite(resp?.total) ? resp.total : batch.length
+    items.push(...batch)
+    if (batch.length < pageSize) break
+    offset += pageSize
+  }
+  return items
+}
+
+async function fetchAllJavIdols({ directoryIds = [] } = {}) {
+  const pageSize = 200
+  let offset = 0
+  let total = Number.POSITIVE_INFINITY
+  const items = []
+  while (offset < total) {
+    const resp = await fetchJavIdols({ limit: pageSize, offset, directoryIds })
     const batch = Array.isArray(resp?.items) ? resp.items : []
     total = Number.isFinite(resp?.total) ? resp.total : batch.length
     items.push(...batch)
@@ -34,15 +50,23 @@ export default function JavMetadataEditModal({
   const isEnglish = metadataLanguage === 'en'
   const [selectedTagIds, setSelectedTagIds] = useState([])
   const [tagSearch, setTagSearch] = useState('')
+  const [selectedIdolIds, setSelectedIdolIds] = useState([])
+  const [customIdolNames, setCustomIdolNames] = useState([])
+  const [idolSearch, setIdolSearch] = useState('')
   const [selectedSeries, setSelectedSeries] = useState(null)
   const [seriesSearch, setSeriesSearch] = useState('')
   const [seriesPickerOpen, setSeriesPickerOpen] = useState(false)
   const [allSeries, setAllSeries] = useState([])
+  const [allIdols, setAllIdols] = useState([])
   const [seriesLoading, setSeriesLoading] = useState(false)
+  const [idolsLoading, setIdolsLoading] = useState(false)
   const [seriesError, setSeriesError] = useState('')
+  const [idolsError, setIdolsError] = useState('')
   const [newTagName, setNewTagName] = useState('')
+  const [newIdolName, setNewIdolName] = useState('')
   const [creatingTag, setCreatingTag] = useState(false)
   const [createTagError, setCreateTagError] = useState('')
+  const [createIdolError, setCreateIdolError] = useState('')
   const [lockEdits, setLockEdits] = useState(true)
 
   const code = String(item?.code || '').trim()
@@ -53,6 +77,17 @@ export default function JavMetadataEditModal({
     const initialTags = Array.isArray(item.tags) ? item.tags.map((tag) => String(tag.id)) : []
     setSelectedTagIds(initialTags)
     setTagSearch('')
+    const initialIdols = Array.isArray(item.idols) ? item.idols : []
+    setSelectedIdolIds(
+      initialIdols
+        .map((idol) => Number(idol?.id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+        .map(String)
+    )
+    setCustomIdolNames([])
+    setIdolSearch('')
+    setNewIdolName('')
+    setCreateIdolError('')
     const series = preferredSeries
     const seriesId = Number(series?.id)
     setSelectedSeries(
@@ -90,10 +125,39 @@ export default function JavMetadataEditModal({
     }
   }, [directoryIds, open])
 
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    setIdolsLoading(true)
+    setIdolsError('')
+    fetchAllJavIdols({ directoryIds })
+      .then((items) => {
+        if (!cancelled) setAllIdols(items)
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAllIdols([])
+          setIdolsError(err.message || zh('加载演员失败', 'Failed to load performers'))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIdolsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [directoryIds, open])
+
   const tagOptions = useMemo(() => {
     const list = Array.isArray(tags) ? [...tags] : []
-    return list.sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')))
-  }, [tags])
+    const selectedSet = new Set(selectedTagIds.map(String))
+    return list.sort((a, b) => {
+      const aSelected = selectedSet.has(String(a?.id))
+      const bSelected = selectedSet.has(String(b?.id))
+      if (aSelected !== bSelected) return aSelected ? -1 : 1
+      return String(a?.name || '').localeCompare(String(b?.name || ''))
+    })
+  }, [tags, selectedTagIds])
 
   const filteredTags = useMemo(() => {
     const query = tagSearch.trim().toLowerCase()
@@ -104,6 +168,42 @@ export default function JavMetadataEditModal({
         .includes(query)
     })
   }, [tagOptions, tagSearch])
+
+  const idolOptions = useMemo(() => {
+    const list = Array.isArray(allIdols) ? [...allIdols] : []
+    const selectedSet = new Set(selectedIdolIds.map(String))
+    return list.sort((a, b) => {
+      const aSelected = selectedSet.has(String(a?.id))
+      const bSelected = selectedSet.has(String(b?.id))
+      if (aSelected !== bSelected) return aSelected ? -1 : 1
+      return String(a?.name || '').localeCompare(String(b?.name || ''))
+    })
+  }, [allIdols, selectedIdolIds])
+
+  const filteredIdols = useMemo(() => {
+    const query = idolSearch.trim().toLowerCase()
+    return idolOptions.filter((idol) => {
+      if (!query) return true
+      return String(idol?.name || '')
+        .toLowerCase()
+        .includes(query)
+    })
+  }, [idolOptions, idolSearch])
+
+  const selectedIdolLabels = useMemo(() => {
+    const byId = new Map(idolOptions.map((idol) => [String(idol.id), idol.name]))
+    const fromItem = Array.isArray(item?.idols)
+      ? new Map(item.idols.map((idol) => [String(idol.id), idol.name]))
+      : new Map()
+    const labels = selectedIdolIds.map((id) => ({
+      key: `id:${id}`,
+      label: byId.get(id) || fromItem.get(id) || `#${id}`,
+    }))
+    for (const name of customIdolNames) {
+      labels.push({ key: `name:${name}`, label: name })
+    }
+    return labels
+  }, [customIdolNames, idolOptions, item?.idols, selectedIdolIds])
 
   const filteredSeries = useMemo(() => {
     const query = seriesSearch.trim().toLowerCase()
@@ -127,6 +227,16 @@ export default function JavMetadataEditModal({
     return Array.isArray(item.tags) ? item.tags.map((tag) => String(tag.id)) : []
   }, [item])
 
+  const initialIdolIds = useMemo(() => {
+    if (!item) return []
+    return Array.isArray(item.idols)
+      ? item.idols
+          .map((idol) => Number(idol?.id))
+          .filter((id) => Number.isFinite(id) && id > 0)
+          .map(String)
+      : []
+  }, [item])
+
   const initialSeriesKey = useMemo(() => {
     const id = Number(preferredSeries?.id)
     if (Number.isFinite(id) && id > 0) return `id:${id}`
@@ -144,17 +254,42 @@ export default function JavMetadataEditModal({
 
   const dirty = useMemo(() => {
     const tagSet = new Set(selectedTagIds)
-    const initialSet = new Set(initialTagIds)
-    if (tagSet.size !== initialSet.size) return true
+    const initialTagSet = new Set(initialTagIds)
+    if (tagSet.size !== initialTagSet.size) return true
     for (const id of tagSet) {
-      if (!initialSet.has(id)) return true
+      if (!initialTagSet.has(id)) return true
     }
+    const idolSet = new Set(selectedIdolIds)
+    const initialIdolSet = new Set(initialIdolIds)
+    if (idolSet.size !== initialIdolSet.size) return true
+    for (const id of idolSet) {
+      if (!initialIdolSet.has(id)) return true
+    }
+    if (customIdolNames.length > 0) return true
     return selectedSeriesKey !== initialSeriesKey
-  }, [initialSeriesKey, initialTagIds, selectedSeriesKey, selectedTagIds])
+  }, [
+    customIdolNames.length,
+    initialIdolIds,
+    initialSeriesKey,
+    initialTagIds,
+    selectedIdolIds,
+    selectedSeriesKey,
+    selectedTagIds,
+  ])
 
   const toggleTag = (tagId) => {
     const key = String(tagId)
     setSelectedTagIds((prev) => {
+      const set = new Set(prev)
+      if (set.has(key)) set.delete(key)
+      else set.add(key)
+      return Array.from(set)
+    })
+  }
+
+  const toggleIdol = (idolId) => {
+    const key = String(idolId)
+    setSelectedIdolIds((prev) => {
       const set = new Set(prev)
       if (set.has(key)) set.delete(key)
       else set.add(key)
@@ -180,10 +315,31 @@ export default function JavMetadataEditModal({
     }
   }
 
+  const handleAddCustomIdol = () => {
+    const name = newIdolName.trim()
+    if (!name) return
+    setCreateIdolError('')
+    const existsInLibrary = idolOptions.some(
+      (idol) => String(idol?.name || '').trim().toLowerCase() === name.toLowerCase()
+    )
+    if (existsInLibrary) {
+      setCreateIdolError(zh('该演员已在列表中，请直接勾选', 'Performer already in list; select it below'))
+      return
+    }
+    if (customIdolNames.some((itemName) => itemName.toLowerCase() === name.toLowerCase())) {
+      setCreateIdolError(zh('该演员已添加', 'Performer already added'))
+      return
+    }
+    setCustomIdolNames((prev) => [...prev, name])
+    setNewIdolName('')
+  }
+
   const handleSave = () => {
     if (!item?.id) return
     const payload = {
       tag_ids: selectedTagIds.map((id) => Number(id)).filter((id) => id > 0),
+      idol_ids: selectedIdolIds.map((id) => Number(id)).filter((id) => id > 0),
+      idol_names: customIdolNames.map((name) => String(name).trim()).filter(Boolean),
       lock: lockEdits,
     }
     const seriesId = Number(selectedSeries?.id)
@@ -220,7 +376,7 @@ export default function JavMetadataEditModal({
         <div className="space-y-5 overflow-y-auto px-4 py-4">
           <p className="text-xs text-gray-500">
             {zh(
-              '修改分类与系列后默认锁定，后续从站点抓取或扫描不会覆盖这些字段。',
+              '修改分类、演员与系列后默认锁定，后续从站点抓取或扫描不会覆盖这些字段。',
               'Edits are locked by default so future scrapes and scans will not overwrite these fields.'
             )}
           </p>
@@ -306,6 +462,91 @@ export default function JavMetadataEditModal({
                 )}
               </div>
             ) : null}
+          </section>
+
+          <section className="space-y-2">
+            <div className="text-sm font-semibold text-gray-800">{zh('演员', 'Performers')}</div>
+            {selectedIdolLabels.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {selectedIdolLabels.map(({ key, label }) => (
+                  <span
+                    key={key}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-800"
+                  >
+                    <span className="truncate">{label}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (key.startsWith('id:')) {
+                          const id = key.slice(3)
+                          setSelectedIdolIds((prev) => prev.filter((itemId) => itemId !== id))
+                        } else {
+                          const name = key.slice(5)
+                          setCustomIdolNames((prev) => prev.filter((itemName) => itemName !== name))
+                        }
+                      }}
+                      className="inline-flex h-4 w-4 items-center justify-center rounded-full hover:bg-violet-100"
+                      aria-label={zh('移除演员', 'Remove performer')}
+                    >
+                      <CloseOutlinedIcon fontSize="inherit" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-gray-400">{zh('未设置演员', 'No performers')}</p>
+            )}
+            <input
+              value={idolSearch}
+              onChange={(e) => setIdolSearch(e.target.value)}
+              className="w-full rounded border border-gray-200 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              placeholder={zh('搜索演员', 'Search performers')}
+            />
+            <div className="max-h-40 space-y-1 overflow-y-auto rounded border p-2">
+              {idolsLoading ? (
+                <div className="px-2 py-2 text-sm text-gray-500">{zh('加载中…', 'Loading...')}</div>
+              ) : idolsError ? (
+                <div className="px-2 py-2 text-sm text-red-600">{idolsError}</div>
+              ) : filteredIdols.length > 0 ? (
+                filteredIdols.slice(0, 60).map((idol) => {
+                  const checked = selectedIdolIds.includes(String(idol.id))
+                  return (
+                    <label
+                      key={idol.id}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-gray-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleIdol(idol.id)}
+                      />
+                      <span className="text-sm text-gray-800">{idol.name}</span>
+                    </label>
+                  )
+                })
+              ) : (
+                <div className="px-2 py-2 text-sm text-gray-500">
+                  {zh('没有匹配演员', 'No matching performers')}
+                </div>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={newIdolName}
+                onChange={(e) => setNewIdolName(e.target.value)}
+                className="min-w-0 flex-1 rounded border border-gray-200 px-3 py-1.5 text-sm"
+                placeholder={zh('新建演员', 'New performer')}
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomIdol}
+                disabled={!newIdolName.trim()}
+                className="shrink-0 rounded border px-3 py-1.5 text-sm hover:bg-gray-50 disabled:opacity-50"
+              >
+                {zh('添加', 'Add')}
+              </button>
+            </div>
+            {createIdolError ? <p className="text-xs text-red-600">{createIdolError}</p> : null}
           </section>
 
           <section className="space-y-2">

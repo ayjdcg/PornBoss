@@ -3,6 +3,21 @@ export const JAV_PROVIDER_JAVBUS = 1
 export const JAV_PROVIDER_JAVDATABASE = 2
 export const JAV_PROVIDER_USER = 3
 
+export const JAV_HAS_VIDEO_OPTIONS = [
+  { value: 'yes', label: ['有视频', 'Has video'] },
+  { value: 'no', label: ['仅信息', 'Metadata only'] },
+  { value: 'all', label: ['全部', 'All'] },
+]
+
+export const normalizeJavHasVideo = (value, fallback = 'yes') => {
+  const raw = String(value || '')
+    .trim()
+    .toLowerCase()
+  if (raw === 'no' || raw === 'metadata' || raw === 'metadata_only') return 'no'
+  if (raw === 'all') return 'all'
+  return fallback
+}
+
 export const JAV_SORT_OPTIONS = [
   {
     base: 'recent',

@@ -44,7 +44,7 @@ type JavMetadataScanItem struct {
 }
 
 // SearchJav lists Jav metadata filtered by idol IDs/tag IDs/search with pagination and sorting.
-func SearchJav(ctx context.Context, idolIDs []int64, tagIDs []int64, search, sort string, limit, offset int, seed *int64, directoryIDs []int64, collectionID, studioID, seriesID int64) ([]models.Jav, int64, error) {
+func SearchJav(ctx context.Context, idolIDs []int64, tagIDs []int64, search, sort string, limit, offset int, seed *int64, directoryIDs []int64, collectionID, studioID, seriesID int64, hasVideo, deleted string) ([]models.Jav, int64, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -57,10 +57,10 @@ func SearchJav(ctx context.Context, idolIDs []int64, tagIDs []int64, search, sor
 	search = strings.TrimSpace(search)
 	sort = strings.ToLower(strings.TrimSpace(sort))
 
-	filtered := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID)
+	filtered := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted)
 
 	// Count on a cloned query to avoid mutating the main one.
-	countBase := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID)
+	countBase := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted)
 	countQuery := countBase.Select("DISTINCT jav.id")
 	var total int64
 	if err := countQuery.Count(&total).Error; err != nil {
@@ -506,10 +506,11 @@ func ReplaceJavUserTags(ctx context.Context, javIDs, tagIDs []int64) error {
 	})
 }
 
-func buildJavFilter(ctx context.Context, idolIDs []int64, tagIDs []int64, search string, directoryIDs []int64, collectionID, studioID, seriesID int64) *gorm.DB {
+func buildJavFilter(ctx context.Context, idolIDs []int64, tagIDs []int64, search string, directoryIDs []int64, collectionID, studioID, seriesID int64, hasVideo, deleted string) *gorm.DB {
 	q := common.DB.WithContext(ctx).Model(&models.Jav{})
+	q = applyJavDeletedFilter(q, deleted)
 	visibleTagProviders := visibleJavTagProviders()
-	// Only include JAV entries that have at least one active file location.
+	// Only include JAV entries that have at least one active file location, unless filtered otherwise.
 	validLocation := common.DB.WithContext(ctx).
 		Table("video_location vl").
 		Select("1").
@@ -517,7 +518,7 @@ func buildJavFilter(ctx context.Context, idolIDs []int64, tagIDs []int64, search
 		Where("vl.jav_id = jav.id").
 		Where(activeLocationWhereSQL("vl", "d"))
 	validLocation = applyDirectoryFilter(validLocation, "vl", directoryIDs)
-	q = q.Where("EXISTS (?)", validLocation)
+	q = applyJavHasVideoFilter(q, hasVideo, validLocation)
 	if search != "" {
 		like := fmt.Sprintf("%%%s%%", search)
 		titleColumn := "title"
@@ -554,6 +555,28 @@ func buildJavFilter(ctx context.Context, idolIDs []int64, tagIDs []int64, search
 			Having("COUNT(DISTINCT jim.jav_idol_id) = ?", len(idolIDs))
 	}
 	return q
+}
+
+func applyJavDeletedFilter(q *gorm.DB, deleted string) *gorm.DB {
+	switch strings.ToLower(strings.TrimSpace(deleted)) {
+	case "only", "deleted", "trash":
+		return q.Where("COALESCE(jav.is_delete, 0) <> 0")
+	case "include", "all":
+		return q
+	default:
+		return q.Where("COALESCE(jav.is_delete, 0) = 0")
+	}
+}
+
+func applyJavHasVideoFilter(q *gorm.DB, hasVideo string, validLocation *gorm.DB) *gorm.DB {
+	switch strings.ToLower(strings.TrimSpace(hasVideo)) {
+	case "no", "metadata", "metadata_only":
+		return q.Where("COALESCE(jav.metadata_only, 0) <> 0")
+	case "all":
+		return q.Where("(COALESCE(jav.metadata_only, 0) <> 0) OR EXISTS (?)", validLocation)
+	default:
+		return q.Where("EXISTS (?)", validLocation)
+	}
 }
 
 func javSeriesColumn() string {
@@ -1159,6 +1182,51 @@ func GetJavByCode(ctx context.Context, code string) (*models.Jav, error) {
 	return &javRec, nil
 }
 
+// SoftDeleteJavMetadata marks a metadata-only jav row as deleted without removing related data.
+func SoftDeleteJavMetadata(ctx context.Context, javID int64) error {
+	if javID <= 0 {
+		return errors.New("jav id must be positive")
+	}
+	return common.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rec models.Jav
+		if err := tx.Select("id", "metadata_only").Where("id = ?", javID).First(&rec).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.New("jav not found")
+			}
+			return fmt.Errorf("load jav for delete: %w", err)
+		}
+		if !rec.MetadataOnly {
+			return errors.New("only metadata-only entries can be deleted")
+		}
+		if err := tx.Model(&models.Jav{}).
+			Where("id = ?", javID).
+			Where("COALESCE(is_delete, 0) = 0").
+			Update("is_delete", true).Error; err != nil {
+			return fmt.Errorf("soft delete jav: %w", err)
+		}
+		return nil
+	})
+}
+
+// RestoreJavMetadata clears the deleted flag on a jav row.
+func RestoreJavMetadata(ctx context.Context, javID int64) error {
+	if javID <= 0 {
+		return errors.New("jav id must be positive")
+	}
+	res := common.DB.WithContext(ctx).
+		Model(&models.Jav{}).
+		Where("id = ?", javID).
+		Where("COALESCE(is_delete, 0) <> 0").
+		Update("is_delete", false)
+	if res.Error != nil {
+		return fmt.Errorf("restore jav: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return errors.New("jav not found or not deleted")
+	}
+	return nil
+}
+
 // SetVideoLocationJavID links a file location to a jav record, guarding against stale updates when expectedUpdatedAt is provided.
 func SetVideoLocationJavID(ctx context.Context, locationID, javID int64, expectedUpdatedAt time.Time) error {
 	return setVideoLocationJavIDTx(common.DB.WithContext(ctx), locationID, 0, javID, expectedUpdatedAt)
@@ -1188,6 +1256,9 @@ func SaveJavInfoAndLinkLocationForVideo(ctx context.Context, info *jav.JavInfo, 
 		if err := setVideoLocationJavIDTx(tx, locationID, videoID, rec.ID, expectedUpdatedAt); err != nil {
 			return err
 		}
+		if err := clearJavMetadataOnlyTx(tx, rec.ID); err != nil {
+			return err
+		}
 		javRec = rec
 		return nil
 	})
@@ -1199,6 +1270,15 @@ func SaveJavInfoAndLinkLocationForVideo(ctx context.Context, info *jav.JavInfo, 
 
 // SaveJavInfo upserts jav metadata without linking it to a video location.
 func SaveJavInfo(ctx context.Context, info *jav.JavInfo) (*models.Jav, error) {
+	return saveJavInfoStandalone(ctx, info, false)
+}
+
+// SaveJavMetadataOnly upserts jav metadata and marks the row as metadata-only when no active video is linked.
+func SaveJavMetadataOnly(ctx context.Context, info *jav.JavInfo) (*models.Jav, error) {
+	return saveJavInfoStandalone(ctx, info, true)
+}
+
+func saveJavInfoStandalone(ctx context.Context, info *jav.JavInfo, metadataOnly bool) (*models.Jav, error) {
 	if info == nil {
 		return nil, errors.New("jav info is nil")
 	}
@@ -1207,6 +1287,17 @@ func SaveJavInfo(ctx context.Context, info *jav.JavInfo) (*models.Jav, error) {
 		rec, err := saveJavInfoTx(tx, info)
 		if err != nil {
 			return err
+		}
+		if metadataOnly {
+			hasVideo, err := javHasActiveVideoLocationTx(tx, rec.ID)
+			if err != nil {
+				return err
+			}
+			flag := !hasVideo
+			if err := tx.Model(&models.Jav{}).Where("id = ?", rec.ID).Update("metadata_only", flag).Error; err != nil {
+				return fmt.Errorf("update jav metadata_only: %w", err)
+			}
+			rec.MetadataOnly = flag
 		}
 		javRec = rec
 		return nil
@@ -1223,6 +1314,8 @@ func DeleteOrphanJavs(ctx context.Context) error {
 	sub := common.DB.WithContext(ctx).Model(&models.VideoLocation{}).Select("DISTINCT jav_id").Where("jav_id IS NOT NULL")
 	if err := common.DB.WithContext(ctx).Model(&models.Jav{}).
 		Where("id NOT IN (?)", sub).
+		Where("COALESCE(metadata_only, 0) = 0").
+		Where("COALESCE(is_delete, 0) = 0").
 		Pluck("id", &orphanIDs).Error; err != nil {
 		return fmt.Errorf("find orphan javs: %w", err)
 	}
@@ -1247,7 +1340,9 @@ func DeleteOrphanJavs(ctx context.Context) error {
 // ListJavCodes returns all jav codes.
 func ListJavCodes(ctx context.Context) ([]string, error) {
 	var codes []string
-	if err := common.DB.WithContext(ctx).Model(&models.Jav{}).Pluck("code", &codes).Error; err != nil {
+	if err := common.DB.WithContext(ctx).Model(&models.Jav{}).
+		Where("COALESCE(is_delete, 0) = 0").
+		Pluck("code", &codes).Error; err != nil {
 		return nil, fmt.Errorf("list jav codes: %w", err)
 	}
 	return codes, nil
@@ -1260,6 +1355,7 @@ func ListJavsMissingMetadata(ctx context.Context) ([]JavMetadataScanItem, error)
 		Model(&models.Jav{}).
 		Select("id, code, title_en, studio_id, series_id, series_en_id").
 		Where("COALESCE(code, '') <> ''").
+		Where("COALESCE(is_delete, 0) = 0").
 		Where(`(COALESCE(title_en, '') = '' AND COALESCE(title_en_locked, 0) = 0)
 			OR (studio_id IS NULL AND COALESCE(studio_locked, 0) = 0)
 			OR (series_id IS NULL AND COALESCE(series_locked, 0) = 0)
@@ -1278,6 +1374,7 @@ func ListJavsMissingTitle(ctx context.Context) ([]JavMetadataScanItem, error) {
 		Model(&models.Jav{}).
 		Select("id, code, title_en, studio_id, series_id, series_en_id").
 		Where("COALESCE(code, '') <> ''").
+		Where("COALESCE(is_delete, 0) = 0").
 		Where("TRIM(COALESCE(title, '')) = ''").
 		Order("created_at ASC, id ASC").
 		Find(&items).Error; err != nil {
@@ -1432,6 +1529,7 @@ func saveJavInfoTx(tx *gorm.DB, info *jav.JavInfo, now ...time.Time) (*models.Ja
 	javRec.ReleaseUnix = info.ReleaseUnix
 	javRec.DurationMin = info.DurationMin
 	javRec.FetchedAt = ts
+	javRec.IsDelete = false
 	if studio := strings.TrimSpace(info.Studio); studio != "" && (existingID == 0 || !javRec.StudioLocked) {
 		studioRec, err := ensureStudioTx(tx, studio)
 		if err != nil {
@@ -1663,11 +1761,60 @@ func setVideoLocationJavIDTx(tx *gorm.DB, locationID, expectedVideoID, javID int
 			return err
 		}
 		if ok {
-			return nil
+			return clearJavLinkFlagsTx(tx, javID)
 		}
 		return fmt.Errorf("video location %d stale or missing", locationID)
 	}
+	if res.RowsAffected > 0 && javID > 0 {
+		return clearJavLinkFlagsTx(tx, javID)
+	}
 	return nil
+}
+
+func clearJavMetadataOnlyTx(tx *gorm.DB, javID int64) error {
+	if tx == nil || javID <= 0 {
+		return nil
+	}
+	return tx.Model(&models.Jav{}).
+		Where("id = ?", javID).
+		Where("COALESCE(metadata_only, 0) <> 0").
+		Update("metadata_only", false).Error
+}
+
+func clearJavLinkFlagsTx(tx *gorm.DB, javID int64) error {
+	if tx == nil || javID <= 0 {
+		return nil
+	}
+	if err := clearJavMetadataOnlyTx(tx, javID); err != nil {
+		return err
+	}
+	return clearJavDeletedTx(tx, javID)
+}
+
+func clearJavDeletedTx(tx *gorm.DB, javID int64) error {
+	if tx == nil || javID <= 0 {
+		return nil
+	}
+	return tx.Model(&models.Jav{}).
+		Where("id = ?", javID).
+		Where("COALESCE(is_delete, 0) <> 0").
+		Update("is_delete", false).Error
+}
+
+func javHasActiveVideoLocationTx(tx *gorm.DB, javID int64) (bool, error) {
+	if tx == nil || javID <= 0 {
+		return false, nil
+	}
+	var count int64
+	err := tx.Table("video_location vl").
+		Joins("JOIN directory d ON d.id = vl.directory_id").
+		Where("vl.jav_id = ?", javID).
+		Where(activeLocationWhereSQL("vl", "d")).
+		Count(&count).Error
+	if err != nil {
+		return false, fmt.Errorf("count jav video locations: %w", err)
+	}
+	return count > 0, nil
 }
 
 func videoLocationHasJavIDTx(tx *gorm.DB, locationID, expectedVideoID, javID int64) (bool, error) {

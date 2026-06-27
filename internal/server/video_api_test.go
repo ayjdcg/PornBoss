@@ -9,6 +9,7 @@ func TestIsScreenshotImageName(t *testing.T) {
 	}{
 		{name: "mpv_00-12-34.567.jpg", want: true},
 		{name: "mpv_example.PNG", want: true},
+		{name: "manual_add.jpg", want: false},
 		{name: "00-12-34.567.jpg", want: false},
 		{name: "../mpv_example.jpg", want: false},
 		{name: "nested/mpv_example.jpg", want: false},

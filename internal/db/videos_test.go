@@ -499,6 +499,8 @@ func assertModelIndexes(t *testing.T, db *gorm.DB) {
 	})
 	assertTableIndexes(t, db, "jav", []string{
 		"idx_jav_code",
+		"idx_jav_is_delete",
+		"idx_jav_metadata_only",
 		"idx_jav_series_en_id",
 		"idx_jav_series_id",
 		"idx_jav_studio_id",

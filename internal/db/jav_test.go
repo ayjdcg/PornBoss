@@ -163,7 +163,7 @@ func TestSearchJavFiltersByIdolIDs(t *testing.T) {
 	}
 	createVideoLocationsForVideos(t, db, videos...)
 
-	items, total, err := SearchJav(ctx, []int64{idolA.ID, idolB.ID}, nil, "", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err := SearchJav(ctx, []int64{idolA.ID, idolB.ID}, nil, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav by idol ids: %v", err)
 	}
@@ -230,7 +230,7 @@ func TestListJavStudiosAndSearchByStudio(t *testing.T) {
 		t.Fatalf("expected sample code for first studio")
 	}
 
-	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, studioA.ID, 0)
+	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, studioA.ID, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav by studio: %v", err)
 	}
@@ -312,7 +312,7 @@ func TestListJavSeriesAndSearchBySeries(t *testing.T) {
 		t.Fatalf("expected sample code for zh series")
 	}
 
-	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, seriesA.ID)
+	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, seriesA.ID, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav by zh series: %v", err)
 	}
@@ -351,7 +351,7 @@ func TestListJavSeriesAndSearchBySeries(t *testing.T) {
 		t.Fatalf("unexpected en series: %#v", series[0])
 	}
 
-	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, seriesA.ID)
+	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, seriesA.ID, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav by zh series in en mode: %v", err)
 	}
@@ -359,7 +359,7 @@ func TestListJavSeriesAndSearchBySeries(t *testing.T) {
 		t.Fatalf("unexpected zh series match in en mode: total=%d len=%d", total, len(items))
 	}
 
-	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, seriesB.ID)
+	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, seriesB.ID, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav by en series: %v", err)
 	}
@@ -663,6 +663,66 @@ func TestPatchJavMetadataTagsUseUserProvider(t *testing.T) {
 	}
 }
 
+func TestPatchJavMetadataIdolsForCurrentLanguage(t *testing.T) {
+	gdb := openTestDB(t)
+	ctx := context.Background()
+	now := time.Unix(1710000000, 0).UTC()
+
+	prevLang := jav.CurrentMetadataLanguage()
+	t.Cleanup(func() { jav.SetMetadataLanguage(string(prevLang)) })
+	jav.SetMetadataLanguage("zh")
+
+	idolA := models.JavIdol{Name: "演员A", IsEnglish: false}
+	idolB := models.JavIdol{Name: "演员B", IsEnglish: false}
+	englishIdol := models.JavIdol{Name: "Actress B", IsEnglish: true}
+	if err := gdb.Create(&idolA).Error; err != nil {
+		t.Fatalf("create idolA: %v", err)
+	}
+	if err := gdb.Create(&idolB).Error; err != nil {
+		t.Fatalf("create idolB: %v", err)
+	}
+	if err := gdb.Create(&englishIdol).Error; err != nil {
+		t.Fatalf("create english idol: %v", err)
+	}
+	javRec := models.Jav{Code: "IDOLPATCH-001", Title: "Idol Patch", FetchedAt: now}
+	if err := gdb.Create(&javRec).Error; err != nil {
+		t.Fatalf("create jav: %v", err)
+	}
+	if err := gdb.Create(&[]models.JavIdolMap{
+		{JavID: javRec.ID, JavIdolID: englishIdol.ID},
+	}).Error; err != nil {
+		t.Fatalf("create idol map: %v", err)
+	}
+
+	updated, err := PatchJavMetadata(ctx, javRec.ID, JavMetadataPatch{
+		IdolIDs:   []int64{idolA.ID},
+		IdolNames: []string{"新演员C"},
+	}, false)
+	if err != nil {
+		t.Fatalf("patch jav metadata: %v", err)
+	}
+
+	assertJavIdolMaps(t, gdb, "IDOLPATCH-001", map[string]bool{
+		"演员A":       false,
+		"新演员C":     false,
+		"Actress B": true,
+	})
+	if len(updated.Idols) != 2 {
+		t.Fatalf("expected 2 idols in response, got %d: %#v", len(updated.Idols), updated.Idols)
+	}
+
+	var englishCount int64
+	if err := gdb.Model(&models.JavIdolMap{}).
+		Joins("JOIN jav_idol ji ON ji.id = jav_idol_map.jav_idol_id").
+		Where("jav_idol_map.jav_id = ? AND COALESCE(ji.is_english, 0) = ?", javRec.ID, true).
+		Count(&englishCount).Error; err != nil {
+		t.Fatalf("count english idol maps: %v", err)
+	}
+	if englishCount != 1 {
+		t.Fatalf("english idol map count: got %d want 1", englishCount)
+	}
+}
+
 func TestUserJavTagNameDoesNotModifyScrapedTag(t *testing.T) {
 	gdb := openTestDB(t)
 	ctx := context.Background()
@@ -804,7 +864,7 @@ func TestJavTagsFilterProvidersByCurrentLanguage(t *testing.T) {
 		"Avmoo Only": 1,
 		"User Only":  1,
 	})
-	items, total, err := SearchJav(ctx, nil, []int64{byName["JavDB Only"].ID}, "", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err := SearchJav(ctx, nil, []int64{byName["JavDB Only"].ID}, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav zh tag: %v", err)
 	}
@@ -821,7 +881,7 @@ func TestJavTagsFilterProvidersByCurrentLanguage(t *testing.T) {
 		int(jav.ProviderJavDatabase): {"English Only", "TPDB Only"},
 		int(jav.ProviderUser):        {"User Only"},
 	})
-	items, total, err = SearchJav(ctx, nil, []int64{byName["JavDB Only"].ID}, "", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err = SearchJav(ctx, nil, []int64{byName["JavDB Only"].ID}, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav en zh-provider tag: %v", err)
 	}
@@ -1128,14 +1188,14 @@ func TestSearchJavPreloadsOnlyCurrentLanguageIdols(t *testing.T) {
 	}
 
 	jav.SetMetadataLanguage("zh")
-	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav zh: %v", err)
 	}
 	assertSearchJavIdols(t, items, total, []string{"岬ななみ"})
 
 	jav.SetMetadataLanguage("en")
-	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav en: %v", err)
 	}
@@ -1180,14 +1240,14 @@ func TestSearchJavUsesCurrentLanguageTitleField(t *testing.T) {
 	createVideoLocationsForVideos(t, gdb, video)
 
 	jav.SetMetadataLanguage("zh")
-	items, total, err := SearchJav(ctx, nil, nil, "日本語", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err := SearchJav(ctx, nil, nil, "日本語", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav zh title: %v", err)
 	}
 	if total != 1 || len(items) != 1 || items[0].Title != "日本語タイトル" {
 		t.Fatalf("unexpected zh search result: total=%d items=%#v", total, items)
 	}
-	items, total, err = SearchJav(ctx, nil, nil, "English", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err = SearchJav(ctx, nil, nil, "English", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav zh english title: %v", err)
 	}
@@ -1196,14 +1256,14 @@ func TestSearchJavUsesCurrentLanguageTitleField(t *testing.T) {
 	}
 
 	jav.SetMetadataLanguage("en")
-	items, total, err = SearchJav(ctx, nil, nil, "English", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err = SearchJav(ctx, nil, nil, "English", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav en title: %v", err)
 	}
 	if total != 1 || len(items) != 1 || items[0].TitleEn != "English Title" {
 		t.Fatalf("unexpected en search result: total=%d items=%#v", total, items)
 	}
-	items, total, err = SearchJav(ctx, nil, nil, "日本語", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err = SearchJav(ctx, nil, nil, "日本語", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav en japanese title: %v", err)
 	}
@@ -1420,7 +1480,7 @@ func TestJavBindingUsesVideoLocationsAndCountsTagWorks(t *testing.T) {
 		t.Fatalf("create locations: %v", err)
 	}
 
-	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav: %v", err)
 	}
@@ -1600,7 +1660,7 @@ func TestSearchJavSortByDurationDesc(t *testing.T) {
 	}
 	createVideoLocationsForVideos(t, db, videos...)
 
-	items, total, err := SearchJav(ctx, nil, nil, "", "duration", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err := SearchJav(ctx, nil, nil, "", "duration", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav: %v", err)
 	}
@@ -1617,7 +1677,7 @@ func TestSearchJavSortByDurationDesc(t *testing.T) {
 		t.Fatalf("unexpected second jav: got %d want %d", items[1].ID, shortJav.ID)
 	}
 
-	items, total, err = SearchJav(ctx, nil, nil, "", "duration_asc", 20, 0, nil, nil, 0, 0, 0)
+	items, total, err = SearchJav(ctx, nil, nil, "", "duration_asc", 20, 0, nil, nil, 0, 0, 0, "", "")
 	if err != nil {
 		t.Fatalf("SearchJav duration_asc: %v", err)
 	}
@@ -2050,5 +2110,62 @@ func assertJavIdolSummaries(t *testing.T, items []JavIdolSummary, total int64, w
 		if items[i].Name != name {
 			t.Fatalf("unexpected idol at %d: got %q want %q", i, items[i].Name, name)
 		}
+	}
+}
+
+func TestSoftDeleteAndRestoreJavMetadata(t *testing.T) {
+	ctx := context.Background()
+	gdb := openTestDB(t)
+	now := time.Unix(1710000000, 0).UTC()
+
+	rec := &models.Jav{
+		Code:         "DEL-001",
+		Title:        "delete me",
+		MetadataOnly: true,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := gdb.Create(rec).Error; err != nil {
+		t.Fatalf("create jav: %v", err)
+	}
+
+	items, total, err := SearchJav(ctx, nil, nil, "DEL-001", "code", 20, 0, nil, nil, 0, 0, 0, "no", "")
+	if err != nil {
+		t.Fatalf("search active: %v", err)
+	}
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("want 1 active jav, got total=%d len=%d", total, len(items))
+	}
+
+	if err := SoftDeleteJavMetadata(ctx, rec.ID); err != nil {
+		t.Fatalf("soft delete: %v", err)
+	}
+
+	items, total, err = SearchJav(ctx, nil, nil, "DEL-001", "code", 20, 0, nil, nil, 0, 0, 0, "no", "")
+	if err != nil {
+		t.Fatalf("search after delete: %v", err)
+	}
+	if total != 0 {
+		t.Fatalf("active list should be empty, total=%d", total)
+	}
+
+	items, total, err = SearchJav(ctx, nil, nil, "DEL-001", "code", 20, 0, nil, nil, 0, 0, 0, "no", "only")
+	if err != nil {
+		t.Fatalf("search trash: %v", err)
+	}
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("want 1 deleted jav, got total=%d len=%d", total, len(items))
+	}
+
+	if err := RestoreJavMetadata(ctx, rec.ID); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	items, total, err = SearchJav(ctx, nil, nil, "DEL-001", "code", 20, 0, nil, nil, 0, 0, 0, "no", "")
+	if err != nil {
+		t.Fatalf("search restored: %v", err)
+	}
+	if total != 1 {
+		t.Fatalf("want restored jav visible, total=%d", total)
 	}
 }

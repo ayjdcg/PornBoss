@@ -23,6 +23,8 @@ type Jav struct {
 	SeriesLocked   bool       `json:"series_locked" gorm:"not null;default:0"`
 	SeriesEnLocked bool       `json:"series_en_locked" gorm:"not null;default:0"`
 	TagsLocked     bool       `json:"tags_locked" gorm:"not null;default:0"`
+	MetadataOnly   bool       `json:"metadata_only" gorm:"not null;default:0;index"`
+	IsDelete       bool       `json:"is_delete" gorm:"not null;default:0;index"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	Tags           []JavTag   `json:"tags,omitempty" gorm:"-"`

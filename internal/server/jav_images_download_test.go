@@ -14,6 +14,14 @@ func TestNormalizeDownloadURLs(t *testing.T) {
 	if got[0] != "https://a.example/1.jpg" || got[1] != "https://b.example/2.png" || got[2] != "https://c.example/3.webp" {
 		t.Fatalf("unexpected urls: %#v", got)
 	}
+
+	got = normalizeDownloadURLs([]string{
+		"https://tu.ewrewej.la/tupian/a.gif?token=1",
+		"https://tu.ewrewej.la/tupian/a.gif?token=2",
+	})
+	if len(got) != 1 {
+		t.Fatalf("query dedupe len = %d, want 1", len(got))
+	}
 }
 
 func TestValidateDownloadImageURL(t *testing.T) {

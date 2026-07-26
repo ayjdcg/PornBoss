@@ -16,17 +16,14 @@ import (
 
 // ListVideos returns paginated active video locations as video-like rows.
 // By default it hides locations already associated with JAV metadata.
-func ListVideos(ctx context.Context, limit, offset int, tagNames []string, search, sort string, seed *int64, directoryIDs []int64, hideJav ...bool) ([]models.Video, error) {
+func ListVideos(ctx context.Context, limit, offset int, tagNames []string, search, sort string, seed *int64, directoryIDs []int64, hideJav bool, collectionID int64) ([]models.Video, error) {
 	if limit <= 0 {
 		limit = 100
 	}
 	if offset < 0 {
 		offset = 0
 	}
-	hideRecognizedJav := true
-	if len(hideJav) > 0 {
-		hideRecognizedJav = hideJav[0]
-	}
+	hideRecognizedJav := hideJav
 
 	orderClause := "video.created_at DESC, video_location.id DESC" // default: newest first
 	var orderExpr clause.Expr
@@ -77,6 +74,12 @@ func ListVideos(ctx context.Context, limit, offset int, tagNames []string, searc
 		query = query.Where("video_location.jav_id IS NULL")
 	}
 	query = applyDirectoryFilter(query, "video_location", directoryIDs)
+	if collectionID > 0 {
+		query = query.Where(
+			"EXISTS (SELECT 1 FROM video_collection vc WHERE vc.video_id = video.id AND vc.collection_id = ?)",
+			collectionID,
+		)
+	}
 	if useExpr {
 		query = query.Order(clause.OrderBy{Expression: orderExpr})
 	} else {
@@ -110,18 +113,18 @@ func ListVideos(ctx context.Context, limit, offset int, tagNames []string, searc
 		}
 		videos = append(videos, videoFromLocation(loc))
 	}
+	if err := attachVideoCollections(ctx, videos); err != nil {
+		return nil, err
+	}
 	return videos, nil
 }
 
 // CountVideos returns the total number of active locations that match optional filters.
 // By default it hides locations already associated with JAV metadata.
-func CountVideos(ctx context.Context, tagNames []string, search string, directoryIDs []int64, hideJav ...bool) (int64, error) {
+func CountVideos(ctx context.Context, tagNames []string, search string, directoryIDs []int64, hideJav bool, collectionID int64) (int64, error) {
 	cleanedTags := normalizeTagNames(tagNames)
 	cleanedSearch := strings.TrimSpace(search)
-	hideRecognizedJav := true
-	if len(hideJav) > 0 {
-		hideRecognizedJav = hideJav[0]
-	}
+	hideRecognizedJav := hideJav
 	like := ""
 	if cleanedSearch != "" {
 		like = fmt.Sprintf("%%%s%%", cleanedSearch)
@@ -133,11 +136,18 @@ func CountVideos(ctx context.Context, tagNames []string, search string, director
 		base := common.DB.WithContext(ctx).
 			Model(&models.VideoLocation{}).
 			Joins("JOIN directory ON directory.id = video_location.directory_id").
+			Joins("JOIN video ON video.id = video_location.video_id").
 			Where(activeLocationWhereSQL("video_location", "directory"))
 		if hideRecognizedJav {
 			base = base.Where("video_location.jav_id IS NULL")
 		}
 		base = applyDirectoryFilter(base, "video_location", directoryIDs)
+		if collectionID > 0 {
+			base = base.Where(
+				"EXISTS (SELECT 1 FROM video_collection vc WHERE vc.video_id = video.id AND vc.collection_id = ?)",
+				collectionID,
+			)
+		}
 		if like != "" {
 			base = base.Where("video_location.filename LIKE ? COLLATE NOCASE", like)
 		}
@@ -152,6 +162,7 @@ func CountVideos(ctx context.Context, tagNames []string, search string, director
 	sub := common.DB.WithContext(ctx).
 		Model(&models.VideoLocation{}).
 		Joins("JOIN directory ON directory.id = video_location.directory_id").
+		Joins("JOIN video ON video.id = video_location.video_id").
 		Where(activeLocationWhereSQL("video_location", "directory")).
 		Select("video_location.id").
 		Joins("JOIN video_tag ON video_tag.video_id = video_location.video_id").
@@ -161,6 +172,12 @@ func CountVideos(ctx context.Context, tagNames []string, search string, director
 		sub = sub.Where("video_location.jav_id IS NULL")
 	}
 	sub = applyDirectoryFilter(sub, "video_location", directoryIDs)
+	if collectionID > 0 {
+		sub = sub.Where(
+			"EXISTS (SELECT 1 FROM video_collection vc WHERE vc.video_id = video.id AND vc.collection_id = ?)",
+			collectionID,
+		)
+	}
 
 	if like != "" {
 		sub = sub.Where("video_location.filename LIKE ? COLLATE NOCASE", like)

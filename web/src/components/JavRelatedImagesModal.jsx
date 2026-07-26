@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import CloseIcon from '@mui/icons-material/Close'
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
@@ -14,12 +14,29 @@ import {
 import { getJavDisplayTitle } from '@/utils/jav'
 import { zh } from '@/utils/i18n'
 
+function normalizeImageURLKey(raw) {
+  try {
+    const parsed = new URL(raw)
+    return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname}`.replace(/\/+$/, '')
+  } catch {
+    return String(raw || '').trim().split('?')[0].toLowerCase()
+  }
+}
+
 function parseImageURLs(text) {
   const parts = String(text || '')
     .split(/[\s,;]+/)
     .map((part) => part.trim())
     .filter(Boolean)
-  return [...new Set(parts)]
+  const seen = new Set()
+  const urls = []
+  for (const part of parts) {
+    const key = normalizeImageURLKey(part)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    urls.push(part)
+  }
+  return urls
 }
 
 function formatBytes(size) {
@@ -49,8 +66,13 @@ export default function JavRelatedImagesModal({ item, onClose }) {
   const [downloadText, setDownloadText] = useState('')
   const [downloadReferer, setDownloadReferer] = useState('')
   const [downloading, setDownloading] = useState(false)
+  const downloadingRef = useRef(false)
   const code = String(item?.code || '').trim()
   const open = Boolean(code)
+  const parsedDownloadCount = useMemo(
+    () => parseImageURLs(downloadText).length,
+    [downloadText]
+  )
   const title = useMemo(() => {
     const mainTitle = getJavDisplayTitle(item)
     return [code, mainTitle].filter(Boolean).join(' ')
@@ -161,7 +183,6 @@ export default function JavRelatedImagesModal({ item, onClose }) {
       setError(zh('请先粘贴至少一个图片链接', 'Paste at least one image URL first'))
       return null
     }
-    setDownloading(true)
     setError('')
     setInfo('')
     try {
@@ -173,49 +194,55 @@ export default function JavRelatedImagesModal({ item, onClose }) {
       console.error(zh('下载图片失败', 'Failed to download images'), err)
       setError(err?.message || zh('下载图片失败', 'Failed to download images'))
       return null
-    } finally {
-      setDownloading(false)
     }
   }
 
   const handleDownloadImages = async () => {
-    const urls = parseImageURLs(downloadText)
-    const firstResult = await runDownload(urls, { allowLarge: false })
-    if (!firstResult) return
+    if (downloadingRef.current) return
+    downloadingRef.current = true
+    setDownloading(true)
+    try {
+      const urls = parseImageURLs(downloadText)
+      const firstResult = await runDownload(urls, { allowLarge: false })
+      if (!firstResult) return
 
-    let combined = firstResult
-    if (firstResult.large?.length > 0) {
-      const lines = firstResult.large.map((entry, index) => {
-        const sizeText = formatBytes(entry.size)
-        return `${index + 1}. ${entry.url}\n   ${sizeText}`
-      })
-      const confirmed = window.confirm(
-        zh(
-          `有 ${firstResult.large.length} 张图片超过 10MB：\n\n${lines.join('\n\n')}\n\n是否继续下载这些大图？`,
-          `${firstResult.large.length} image(s) exceed 10MB:\n\n${lines.join('\n\n')}\n\nContinue downloading these large images?`
+      let combined = firstResult
+      if (firstResult.large?.length > 0) {
+        const lines = firstResult.large.map((entry, index) => {
+          const sizeText = formatBytes(entry.size)
+          return `${index + 1}. ${entry.url}\n   ${sizeText}`
+        })
+        const confirmed = window.confirm(
+          zh(
+            `有 ${firstResult.large.length} 张图片超过 10MB：\n\n${lines.join('\n\n')}\n\n是否继续下载这些大图？`,
+            `${firstResult.large.length} image(s) exceed 10MB:\n\n${lines.join('\n\n')}\n\nContinue downloading these large images?`
+          )
         )
-      )
-      if (confirmed) {
-        const largeURLs = firstResult.large.map((entry) => entry.url).filter(Boolean)
-        const secondResult = await runDownload(largeURLs, { allowLarge: true })
-        if (secondResult) {
-          combined = {
-            downloaded: [...firstResult.downloaded, ...secondResult.downloaded],
-            failed: [...firstResult.failed, ...secondResult.failed],
-            large: secondResult.large,
+        if (confirmed) {
+          const largeURLs = firstResult.large.map((entry) => entry.url).filter(Boolean)
+          const secondResult = await runDownload(largeURLs, { allowLarge: true })
+          if (secondResult) {
+            combined = {
+              downloaded: [...firstResult.downloaded, ...secondResult.downloaded],
+              failed: [...firstResult.failed, ...secondResult.failed],
+              large: secondResult.large,
+            }
           }
         }
       }
-    }
 
-    const summary = summarizeDownloadResult(combined)
-    if (summary) setInfo(summary)
-    const failedDetails = formatFailedDetails(combined.failed)
-    if (failedDetails) {
-      setError(failedDetails)
-    }
-    if ((combined.downloaded?.length || 0) > 0) {
-      await loadImages({ cancelled: false })
+      const summary = summarizeDownloadResult(combined)
+      if (summary) setInfo(summary)
+      const failedDetails = formatFailedDetails(combined.failed)
+      if (failedDetails) {
+        setError(failedDetails)
+      }
+      if ((combined.downloaded?.length || 0) > 0) {
+        await loadImages({ cancelled: false })
+      }
+    } finally {
+      downloadingRef.current = false
+      setDownloading(false)
     }
   }
 
@@ -294,7 +321,15 @@ export default function JavRelatedImagesModal({ item, onClose }) {
               />
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-gray-500">
-                  {zh('图片将保存到当前番号的相关图片文件夹', 'Images save to this code’s related-images folder')}
+                  {parsedDownloadCount > 0
+                    ? zh(
+                        `去重后 ${parsedDownloadCount} 个链接，将保存到当前番号的相关图片文件夹`,
+                        `${parsedDownloadCount} unique URL(s) will save to this code’s related-images folder`
+                      )
+                    : zh(
+                        '图片将保存到当前番号的相关图片文件夹',
+                        'Images save to this code’s related-images folder'
+                      )}
                 </span>
                 <button
                   type="button"

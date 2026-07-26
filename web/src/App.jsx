@@ -21,6 +21,8 @@ import {
   createCollection,
   addJavsToCollection,
   removeJavsFromCollection,
+  addVideosToCollection,
+  removeVideosFromCollection,
   analyzeCollection,
   deleteJavMetadata,
 } from '@/api'
@@ -53,7 +55,7 @@ import VideoView from '@/components/VideoView'
 import { isUserJavTag, normalizeIdolSort, normalizeJavSort } from '@/constants/jav'
 import { normalizeVideoSort } from '@/constants/video'
 import { isChineseLocale, zh } from '@/utils/i18n'
-import { directoryQueryIds, useStore, videoSelectionKey } from '@/store'
+import { directoryQueryIds, selectedVideoContentIds, useStore, videoSelectionKey } from '@/store'
 
 const JAV_STUDIO_PAGE_SIZE = 24
 const HISTORY_INDEX_KEY = '__pornbossHistoryIndex'
@@ -190,6 +192,11 @@ export default function App() {
     toggleJavSelected,
     clearJavItemSelection,
     patchJavCollectionMembership,
+    videoTab,
+    videoCollectionId,
+    videoCollectionName,
+    setVideoCollectionId,
+    patchVideoCollectionMembership,
     directories,
     loadDirectories,
     createDirectory,
@@ -320,6 +327,7 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('')
   const [collectionPickerOpen, setCollectionPickerOpen] = useState(false)
   const [collectionPickerIds, setCollectionPickerIds] = useState([])
+  const [collectionPickerKind, setCollectionPickerKind] = useState('jav')
   const [createCollectionOpen, setCreateCollectionOpen] = useState(false)
   const [collectionAnalyzeOpen, setCollectionAnalyzeOpen] = useState(false)
   const [collectionAnalyzeText, setCollectionAnalyzeText] = useState('')
@@ -726,19 +734,38 @@ export default function App() {
         seed: seedOverride,
         tagIds: tagIdsOverride,
         tempSort: tempSortOverride,
+        tab: tabOverride,
+        collectionId: collectionIdOverride,
+        collectionName: collectionNameOverride,
       } = options
       const sp = new URLSearchParams()
       sp.set('view', 'video')
+      const tab = tabOverride ?? videoTab
+      if (tab === 'collection') {
+        sp.set('tab', 'collection')
+      }
       const searchVal = (searchOverride ?? searchTerm).trim()
       if (searchVal) {
         sp.set('search', searchVal)
+      }
+      const hasCollectionIdOverride = Object.prototype.hasOwnProperty.call(options, 'collectionId')
+      const collectionId = hasCollectionIdOverride ? collectionIdOverride : videoCollectionId
+      const videoGridLike = tab === 'list' || tab === 'collection'
+      if (videoGridLike && collectionId) {
+        sp.set('collection_id', String(collectionId))
+        const collectionName =
+          collectionNameOverride ??
+          (hasCollectionIdOverride ? '' : String(videoCollectionName || '').trim())
+        if (collectionName) {
+          sp.set('collection_name', collectionName)
+        }
       }
       const hasTempSortOverride = Object.prototype.hasOwnProperty.call(options, 'tempSort')
       const tempSortVal = hasTempSortOverride
         ? normalizeVideoSort(tempSortOverride, '')
         : videoTempSort
       const tagIds = tagIdsOverride ?? selectedTagIds
-      if (tagIds.length > 0) {
+      if (tab === 'list' && tagIds.length > 0) {
         sp.set('tag_ids', [...tagIds].sort((a, b) => a - b).join(','))
       }
       const randomFlag = randomOverride ?? randomMode
@@ -760,7 +787,17 @@ export default function App() {
       const query = sp.toString()
       return `${window.location.pathname}${query ? `?${query}` : ''}`
     },
-    [page, randomMode, randomSeed, searchTerm, selectedTagIds, videoTempSort]
+    [
+      page,
+      randomMode,
+      randomSeed,
+      searchTerm,
+      selectedTagIds,
+      videoCollectionId,
+      videoCollectionName,
+      videoTab,
+      videoTempSort,
+    ]
   )
 
   const buildJavUrl = useCallback(
@@ -822,7 +859,7 @@ export default function App() {
       }
       const hasHasVideoOverride = Object.prototype.hasOwnProperty.call(options, 'hasVideo')
       const hasVideoVal = hasHasVideoOverride ? hasVideoOverride : javHasVideo
-      if (tab === 'list' && hasVideoVal && hasVideoVal !== 'yes') {
+      if (tab === 'list' && hasVideoVal && hasVideoVal !== 'all') {
         sp.set('has_video', hasVideoVal)
       }
       const hasCollectionIdOverride = Object.prototype.hasOwnProperty.call(options, 'collectionId')
@@ -972,18 +1009,31 @@ export default function App() {
       useStore.setState({
         viewMode: 'video',
         javTempSort: '',
+        videoTab: video.tab === 'collection' ? 'collection' : 'list',
+        videoCollectionId:
+          video.tab === 'list' || video.tab === 'collection' ? video.collectionId : null,
+        videoCollectionName:
+          (video.tab === 'list' || video.tab === 'collection') && video.collectionId
+            ? video.collectionName
+            : '',
         videoTempSort: video.random ? '' : video.tempSort,
         randomMode: video.random,
         randomSeed: video.random ? video.seed : null,
         searchTerm: video.random ? '' : video.search,
         page: video.random ? 1 : video.page,
+        selectedVideoIds: new Set(),
+        selectedVideoMeta: {},
       })
       setSearchInput(video.search)
-      const names = mapTagIdsToNamesFromStore(video.tagIds)
-      if (names.length || video.tagIds.length === 0) {
-        useStore.getState().setSelectedTags(names, { resetPage: false, preserveTempSort: true })
+      if (video.tab === 'list') {
+        const names = mapTagIdsToNamesFromStore(video.tagIds)
+        if (names.length || video.tagIds.length === 0) {
+          useStore.getState().setSelectedTags(names, { resetPage: false, preserveTempSort: true })
+        } else {
+          pendingVideoTagIdsRef.current = video.tagIds
+        }
       } else {
-        pendingVideoTagIdsRef.current = video.tagIds
+        useStore.getState().setSelectedTags([], { resetPage: false, preserveTempSort: true })
       }
       if (video.random) {
         useStore.getState().loadRandom(video.seed ?? undefined)
@@ -1049,12 +1099,19 @@ export default function App() {
 
   useEffect(() => {
     if (hydrated && configLoaded && !isJavMode) {
-      loadVideos()
+      if (videoTab === 'collection' && !videoCollectionId) {
+        loadCollections()
+      } else {
+        loadVideos()
+      }
     }
   }, [
     configLoaded,
     hydrated,
     isJavMode,
+    videoTab,
+    videoCollectionId,
+    loadCollections,
     loadVideos,
     page,
     pageSize,
@@ -1177,6 +1234,9 @@ export default function App() {
           page,
           searchTerm,
           videoTempSort,
+          videoTab,
+          videoCollectionId,
+          videoCollectionName,
           selectedTags,
           randomMode,
           randomSeed,
@@ -1225,6 +1285,9 @@ export default function App() {
       randomSeed,
       searchTerm,
       selectedTags,
+      videoTab,
+      videoCollectionId,
+      videoCollectionName,
       videoTempSort,
       tagsByName,
       viewMode,
@@ -1378,7 +1441,8 @@ export default function App() {
     search: searchInput,
     page: 1,
     random: false,
-    tagIds: [],
+    tab: videoTab === 'collection' && !videoCollectionId ? 'collection' : 'list',
+    tagIds: videoTab === 'list' ? selectedTagIds : [],
     tempSort: '',
   })
   const randomHref = buildVideoUrl({ random: true, page: 1, tagIds: [], search: '' })
@@ -1402,6 +1466,12 @@ export default function App() {
     if (!q) return rows
     return rows.filter((row) => String(row?.name || '').toLowerCase().includes(q))
   }, [javCollections, javSearchTerm])
+  const filteredVideoCollections = useMemo(() => {
+    const rows = Array.isArray(javCollections) ? javCollections : []
+    const q = (searchTerm || '').trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter((row) => String(row?.name || '').toLowerCase().includes(q))
+  }, [javCollections, searchTerm])
   const javRandomHref = buildJavUrl({
     random: true,
     page: 1,
@@ -1521,16 +1591,19 @@ export default function App() {
       return parts.length ? parts.join(isChineseLocale() ? '；' : '; ') : ''
     }
     const parts = []
-    const tagsLabel = formatList(selectedTags)
-    if (tagsLabel) parts.push(zh(`标签: ${tagsLabel}`, `Tags: ${tagsLabel}`))
+    if (videoTab === 'list') {
+      const tagsLabel = formatList(selectedTags)
+      if (tagsLabel) parts.push(zh(`标签: ${tagsLabel}`, `Tags: ${tagsLabel}`))
+    }
     const searchLabel = (searchTerm || '').trim()
     if (searchLabel) parts.push(zh(`搜索: ${searchLabel}`, `Search: ${searchLabel}`))
-    if (randomMode && parts.length === 0) {
+    if (videoTab === 'list' && randomMode && parts.length === 0) {
       parts.push(zh('随机', 'Random'))
     }
     return parts.length ? parts.join(isChineseLocale() ? '；' : '; ') : ''
   }, [
     isJavMode,
+    videoTab,
     javTab,
     javIdolIds,
     javIdolOptionMap,
@@ -1582,12 +1655,14 @@ export default function App() {
     const nextSearch = (searchInput || '').trim()
     useStore.setState({
       viewMode: 'video',
-      selectedTags: [],
+      selectedTags: videoTab === 'list' ? [] : selectedTags,
       searchTerm: nextSearch,
       videoTempSort: '',
       page: 1,
       randomMode: false,
       randomSeed: null,
+      selectedVideoIds: new Set(),
+      selectedVideoMeta: {},
     })
   }
 
@@ -1928,21 +2003,25 @@ export default function App() {
     }
   }
 
-  const openCollectionPicker = useCallback((ids) => {
-    const clean = Array.from(
-      new Set(
-        (ids || [])
-          .map((id) => Number(id))
-          .filter((id) => Number.isFinite(id) && id > 0)
+  const openCollectionPicker = useCallback(
+    (ids, kind = isJavMode ? 'jav' : 'video') => {
+      const clean = Array.from(
+        new Set(
+          (ids || [])
+            .map((id) => Number(id))
+            .filter((id) => Number.isFinite(id) && id > 0)
+        )
       )
-    )
-    if (!clean.length) return
-    setCollectionPickerIds(clean)
-    setCollectionPickerOpen(true)
-    if (!javCollections.length) {
-      loadCollections()
-    }
-  }, [javCollections.length, loadCollections])
+      if (!clean.length) return
+      setCollectionPickerKind(kind)
+      setCollectionPickerIds(clean)
+      setCollectionPickerOpen(true)
+      if (!javCollections.length) {
+        loadCollections()
+      }
+    },
+    [isJavMode, javCollections.length, loadCollections]
+  )
 
   const handleOpenCollection = useCallback(
     (row) => {
@@ -2000,6 +2079,41 @@ export default function App() {
       const targetSet = new Set(
         collectionPickerIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
       )
+      if (collectionPickerKind === 'video') {
+        const rows = (videos || []).filter((row) => targetSet.has(Number(row?.id)))
+        const allIn =
+          rows.length > 0 &&
+          rows.every((row) =>
+            (Array.isArray(row?.collections) ? row.collections : []).some(
+              (col) => Number(col?.id) === collectionId
+            )
+          )
+        try {
+          if (allIn) {
+            await removeVideosFromCollection(collectionId, collectionPickerIds)
+            patchVideoCollectionMembership({
+              videoIds: collectionPickerIds,
+              collection,
+              add: false,
+            })
+            showToast(zh('已从合集移除', 'Removed from collection'))
+          } else {
+            await addVideosToCollection(collectionId, collectionPickerIds)
+            patchVideoCollectionMembership({
+              videoIds: collectionPickerIds,
+              collection,
+              add: true,
+            })
+            showToast(zh('已加入合集', 'Added to collection'))
+          }
+          setCollectionPickerOpen(false)
+          clearSelection()
+          loadCollections({ silent: true })
+        } catch (e) {
+          showToast(e.message || zh('操作失败', 'Operation failed'))
+        }
+        return
+      }
       const rows = (javItems || []).filter((row) => targetSet.has(Number(row?.id)))
       const allIn =
         rows.length > 0 &&
@@ -2035,11 +2149,15 @@ export default function App() {
     },
     [
       clearJavItemSelection,
+      clearSelection,
       collectionPickerIds,
+      collectionPickerKind,
       javItems,
       loadCollections,
       patchJavCollectionMembership,
+      patchVideoCollectionMembership,
       showToast,
+      videos,
     ]
   )
 
@@ -2090,10 +2208,79 @@ export default function App() {
     (item) => {
       const id = Number(item?.id)
       if (!Number.isFinite(id) || id <= 0) return
-      openCollectionPicker([id])
+      openCollectionPicker([id], 'jav')
     },
     [openCollectionPicker]
   )
+
+  const handleAddSingleVideoToCollection = useCallback(
+    (video) => {
+      const id = Number(video?.id)
+      if (!Number.isFinite(id) || id <= 0) return
+      openCollectionPicker([id], 'video')
+    },
+    [openCollectionPicker]
+  )
+
+  const handleOpenVideoCollection = useCallback(
+    (row) => {
+      const id = Number(row?.id)
+      if (!Number.isFinite(id) || id <= 0) return
+      setVideoCollectionId(id, row?.name || '')
+      useStore.setState({
+        videoTab: 'collection',
+        selectedTags: [],
+        searchTerm: '',
+        page: 1,
+        randomMode: false,
+        randomSeed: null,
+        selectedVideoIds: new Set(),
+        selectedVideoMeta: {},
+      })
+      setSearchInput('')
+    },
+    [setSearchInput, setVideoCollectionId]
+  )
+
+  const handleBackToVideoCollectionList = useCallback(() => {
+    setVideoCollectionId(null)
+    useStore.setState({
+      videoTab: 'collection',
+      page: 1,
+      selectedVideoIds: new Set(),
+      selectedVideoMeta: {},
+    })
+  }, [setVideoCollectionId])
+
+  const handleRemoveFromCurrentVideoCollection = useCallback(async () => {
+    if (!videoCollectionId) return
+    const ids = selectedVideoContentIds(useStore.getState())
+    if (!ids.length) return
+    try {
+      await removeVideosFromCollection(videoCollectionId, ids)
+      patchVideoCollectionMembership({
+        videoIds: ids,
+        collection: { id: videoCollectionId, name: videoCollectionName },
+        add: false,
+      })
+      clearSelection()
+      loadCollections({ silent: true })
+      showToast(zh('已从合集移除', 'Removed from collection'))
+    } catch (e) {
+      showToast(e.message || zh('移除失败', 'Failed to remove'))
+    }
+  }, [
+    clearSelection,
+    loadCollections,
+    patchVideoCollectionMembership,
+    showToast,
+    videoCollectionId,
+    videoCollectionName,
+  ])
+
+  const handleOpenVideoCollectionPicker = useCallback(() => {
+    openCollectionPicker(selectedVideoContentIds(useStore.getState()), 'video')
+  }, [openCollectionPicker])
 
   const handleHomeClick = () => {
     setTagModalOpen(false)
@@ -2131,6 +2318,9 @@ export default function App() {
     } else {
       useStore.setState({
         viewMode: 'video',
+        videoTab: 'list',
+        videoCollectionId: null,
+        videoCollectionName: '',
         videoTempSort: '',
         randomMode: false,
         randomSeed: null,
@@ -2210,6 +2400,39 @@ export default function App() {
     }
     useStore.setState(updates)
     forceReloadJavByTab(nextTab)
+  }
+
+  const handleSwitchVideoTab = (tab) => {
+    const nextTab = tab === 'collection' ? 'collection' : 'list'
+    const shouldClearSearch = nextTab !== videoTab
+    const updates = {
+      videoTab: nextTab,
+      videoTempSort: '',
+      page: 1,
+      randomMode: false,
+      randomSeed: null,
+      selectedVideoIds: new Set(),
+      selectedVideoMeta: {},
+    }
+    if (nextTab === 'collection' && videoTab !== 'collection') {
+      updates.videoCollectionId = null
+      updates.videoCollectionName = ''
+    }
+    if (nextTab === 'list') {
+      updates.videoCollectionId = null
+      updates.videoCollectionName = ''
+      updates.selectedTags = []
+    }
+    if (shouldClearSearch) {
+      updates.searchTerm = ''
+      setSearchInput('')
+    }
+    useStore.setState(updates)
+    if (nextTab === 'collection' && !videoCollectionId) {
+      loadCollections()
+    } else {
+      forceReloadVideos()
+    }
   }
 
   const handleViewImportedInCatalog = useCallback(
@@ -2542,6 +2765,8 @@ export default function App() {
         isModifiedClick={isModifiedClick}
         javTab={javTab}
         onSwitchJavTab={handleSwitchJavTab}
+        videoTab={videoTab}
+        onSwitchVideoTab={handleSwitchVideoTab}
         filterSummary={filterSummary}
         onOpenJavQueryEditor={() => {
           setJavQueryEditorOpen(true)
@@ -2816,6 +3041,84 @@ export default function App() {
             />
           )
         ) : (
+          videoTab === 'collection' && !videoCollectionId ? (
+            <JavCollectionListView
+              items={filteredVideoCollections}
+              loading={javCollectionsLoading}
+              error={javCollectionsError}
+              title={zh('视频合集', 'Video Collections')}
+              contentKind="video"
+              onOpenCollection={handleOpenVideoCollection}
+              onCreateClick={handleOpenCreateCollection}
+              onRefresh={() => loadCollections()}
+              buildCollectionUrl={(row) =>
+                buildVideoUrl({
+                  page: 1,
+                  search: '',
+                  tab: 'collection',
+                  collectionId: row.id,
+                  collectionName: row.name,
+                  tagIds: [],
+                  tempSort: '',
+                })
+              }
+            />
+          ) : videoTab === 'collection' && videoCollectionId ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleBackToVideoCollectionList}
+                    className="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
+                  >
+                    {zh('← 合集列表', '← Collections')}
+                  </button>
+                  <h1 className="text-lg font-semibold text-gray-900">
+                    {videoCollectionName || zh('合集', 'Collection')}
+                  </h1>
+                </div>
+              </div>
+              <VideoView
+                selectedCount={selectedCount}
+                clearSelection={clearSelection}
+                setSelectionOpsOpen={setSelectionOpsOpen}
+                page={page}
+                lastPage={lastPage}
+                canPrev={canPrev}
+                canNext={canNext}
+                loading={loading}
+                randomMode={randomMode}
+                videoTempSort={videoTempSort}
+                videoGlobalSort={sortOrder}
+                buildVideoUrl={buildVideoUrl}
+                setPage={navigateVideoPage}
+                setVideoTempSort={setVideoTempSort}
+                goToLastPage={() => navigateVideoPage(lastPage)}
+                videos={videos}
+                selectedVideoIds={selectedVideoIds}
+                toggleSelectVideo={toggleSelectVideo}
+                onToggleSelectPage={handleToggleSelectPage}
+                openPlayer={handleOpenPlayer}
+                openAlternatePlayer={handleOpenAlternatePlayer}
+                revealFile={handleRevealVideoFile}
+                alternatePlayerLabel={alternatePlayerLabel}
+                setTagPickerFor={openTagEditor}
+                onOpenScreenshots={handleOpenVideoScreenshots}
+                onOpenMarkers={setMarkersVideo}
+                onTagClick={handleVideoTagClick}
+                waterfallMode={waterfallModes.video}
+                onWaterfallModeChange={(enabled) => setWaterfallMode('video', enabled)}
+                onLoadMore={loadMoreVideos}
+                loadingMore={videoLoadingMore}
+                hasMore={videoWaterfallHasMore}
+                showRemoveFromCollection
+                onOpenAddToCollection={handleOpenVideoCollectionPicker}
+                onAddVideoToCollection={handleAddSingleVideoToCollection}
+                onRemoveFromCurrentCollection={handleRemoveFromCurrentVideoCollection}
+              />
+            </div>
+          ) : (
           <VideoView
             selectedCount={selectedCount}
             clearSelection={clearSelection}
@@ -2849,7 +3152,10 @@ export default function App() {
             onLoadMore={loadMoreVideos}
             loadingMore={videoLoadingMore}
             hasMore={videoWaterfallHasMore}
+            onOpenAddToCollection={handleOpenVideoCollectionPicker}
+            onAddVideoToCollection={handleAddSingleVideoToCollection}
           />
+          )
         )}
       </main>
 
@@ -3215,8 +3521,9 @@ export default function App() {
         loading={javCollectionsLoading}
         onPick={handlePickCollection}
         onCreateNew={() => setCreateCollectionOpen(true)}
-        javTargetIds={collectionPickerIds}
-        javItems={javItems}
+        contentKind={collectionPickerKind}
+        targetIds={collectionPickerIds}
+        items={collectionPickerKind === 'video' ? videos : javItems}
       />
       <CreateCollectionModal
         open={createCollectionOpen}

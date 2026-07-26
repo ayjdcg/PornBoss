@@ -9,10 +9,11 @@ export const JAV_HAS_VIDEO_OPTIONS = [
   { value: 'all', label: ['全部', 'All'] },
 ]
 
-export const normalizeJavHasVideo = (value, fallback = 'yes') => {
+export const normalizeJavHasVideo = (value, fallback = 'all') => {
   const raw = String(value || '')
     .trim()
     .toLowerCase()
+  if (raw === 'yes' || raw === 'has' || raw === 'video') return 'yes'
   if (raw === 'no' || raw === 'metadata' || raw === 'metadata_only') return 'no'
   if (raw === 'all') return 'all'
   return fallback

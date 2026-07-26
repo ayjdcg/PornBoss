@@ -58,6 +58,10 @@ export default function VideoView({
   onLoadMore,
   loadingMore,
   hasMore,
+  showRemoveFromCollection = false,
+  onOpenAddToCollection,
+  onAddVideoToCollection,
+  onRemoveFromCurrentCollection,
 }) {
   const [sortAnchorEl, setSortAnchorEl] = useState(null)
   const pageIds = videos.map((video) => videoSelectionKey(video)).filter(Boolean)
@@ -107,6 +111,29 @@ export default function VideoView({
               >
                 {zh('操作', 'Actions')}
               </Button>
+              {onOpenAddToCollection ? (
+                <Button
+                  variant="outlined"
+                  size="small"
+                  onClick={() => onOpenAddToCollection()}
+                  disabled={selectedCount === 0}
+                  className="!min-h-0 !min-w-0 !px-2 !py-0.5 !text-xs !leading-5"
+                >
+                  {zh('加入合集', 'Add to collection')}
+                </Button>
+              ) : null}
+              {showRemoveFromCollection && onRemoveFromCurrentCollection ? (
+                <Button
+                  variant="outlined"
+                  color="error"
+                  size="small"
+                  onClick={() => onRemoveFromCurrentCollection()}
+                  disabled={selectedCount === 0}
+                  className="!min-h-0 !min-w-0 !px-2 !py-0.5 !text-xs !leading-5"
+                >
+                  {zh('从合集移除', 'Remove from collection')}
+                </Button>
+              ) : null}
               <Button
                 variant="text"
                 size="small"
@@ -233,6 +260,7 @@ export default function VideoView({
           onOpenScreenshots={onOpenScreenshots}
           onOpenMarkers={onOpenMarkers}
           onTagClick={onTagClick}
+          onAddToCollection={onAddVideoToCollection}
         />
       )}
       <WaterfallLoader

@@ -2,6 +2,7 @@ export const PLAYER_HOTKEY_ACTIONS = {
   SEEK: 'seek',
   VOLUME: 'volume',
   SCREENSHOT: 'screenshot',
+  MARKER: 'marker',
 }
 
 export const DEFAULT_PLAYER_HOTKEYS = [
@@ -16,6 +17,7 @@ export const DEFAULT_PLAYER_HOTKEYS = [
   { key: 'q', action: PLAYER_HOTKEY_ACTIONS.VOLUME, amount: -5 },
   { key: 'w', action: PLAYER_HOTKEY_ACTIONS.VOLUME, amount: 5 },
   { key: 'e', action: PLAYER_HOTKEY_ACTIONS.SCREENSHOT, amount: 0 },
+  { key: 'm', action: PLAYER_HOTKEY_ACTIONS.MARKER, amount: 0 },
 ]
 
 const INVALID_SINGLE_KEYS = new Set([''])
@@ -75,12 +77,18 @@ export function normalizePlayerHotkey(entry) {
         ? PLAYER_HOTKEY_ACTIONS.SEEK
         : entry.action === PLAYER_HOTKEY_ACTIONS.SCREENSHOT
           ? PLAYER_HOTKEY_ACTIONS.SCREENSHOT
-          : ''
+          : entry.action === PLAYER_HOTKEY_ACTIONS.MARKER
+            ? PLAYER_HOTKEY_ACTIONS.MARKER
+            : ''
   const amount = Number(entry.amount)
   if (!key || !action || !Number.isFinite(amount)) {
     return null
   }
-  if (action !== PLAYER_HOTKEY_ACTIONS.SCREENSHOT && amount === 0) {
+  if (
+    action !== PLAYER_HOTKEY_ACTIONS.SCREENSHOT &&
+    action !== PLAYER_HOTKEY_ACTIONS.MARKER &&
+    amount === 0
+  ) {
     return null
   }
   if (!isSupportedPlayerHotkeyKey(key) || isReservedPlayerHotkeyKey(key)) {
@@ -89,7 +97,14 @@ export function normalizePlayerHotkey(entry) {
   if (action === PLAYER_HOTKEY_ACTIONS.VOLUME && Math.abs(amount) > 100) {
     return null
   }
-  return { key, action, amount: action === PLAYER_HOTKEY_ACTIONS.SCREENSHOT ? 0 : amount }
+  return {
+    key,
+    action,
+    amount:
+      action === PLAYER_HOTKEY_ACTIONS.SCREENSHOT || action === PLAYER_HOTKEY_ACTIONS.MARKER
+        ? 0
+        : amount,
+  }
 }
 
 export function normalizePlayerHotkeysList(entries) {
@@ -107,6 +122,12 @@ export function normalizePlayerHotkeysList(entries) {
     !seen.has('e')
   ) {
     normalized.push({ key: 'e', action: PLAYER_HOTKEY_ACTIONS.SCREENSHOT, amount: 0 })
+  }
+  if (
+    !normalized.some((item) => item.action === PLAYER_HOTKEY_ACTIONS.MARKER) &&
+    !seen.has('m')
+  ) {
+    normalized.push({ key: 'm', action: PLAYER_HOTKEY_ACTIONS.MARKER, amount: 0 })
   }
   return normalized
 }

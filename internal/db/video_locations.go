@@ -83,11 +83,23 @@ func HideVideoLocationsByIDs(ctx context.Context, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
 	}
+	var javIDs []int64
+	if err := common.DB.WithContext(ctx).
+		Model(&models.VideoLocation{}).
+		Where("id IN ?", ids).
+		Where("jav_id IS NOT NULL").
+		Distinct("jav_id").
+		Pluck("jav_id", &javIDs).Error; err != nil {
+		return fmt.Errorf("list jav ids for hidden locations: %w", err)
+	}
 	if err := common.DB.WithContext(ctx).
 		Model(&models.VideoLocation{}).
 		Where("id IN ?", ids).
 		Update("is_delete", true).Error; err != nil {
 		return fmt.Errorf("hide video locations: %w", err)
+	}
+	if err := SyncJavMetadataOnlyForJavIDs(ctx, javIDs); err != nil {
+		return fmt.Errorf("sync jav metadata_only after hide: %w", err)
 	}
 	return nil
 }

@@ -156,6 +156,9 @@ func SyncAllDirectories(ctx context.Context, directories []models.Directory) (*S
 	}
 
 	finishJavLinks()
+	if err := db.ReconcileAllJavMetadataOnly(ctx); err != nil {
+		logging.Error("reconcile jav metadata_only failed: %v", err)
+	}
 	if err := enqueueMissingCovers(ctx); err != nil {
 		logging.Error("jav cover enqueue failed: %v", err)
 		return nil, err

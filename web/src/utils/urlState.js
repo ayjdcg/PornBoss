@@ -42,10 +42,13 @@ export const parseUrlState = (searchString = window.location.search, options = {
   const videoTempSort = normalizeVideoSort((sp.get('temp_sort') || '').trim(), '')
 
   const video = {
+    tab: sp.get('tab') === 'collection' ? 'collection' : 'list',
     page: parseIntSafe(sp.get('page'), 1),
     search: (sp.get('search') || '').trim(),
     tempSort: videoTempSort,
     tagIds: parseIds(sp.get('tag_ids')),
+    collectionId: parsePositiveInt(sp.get('collection_id')),
+    collectionName: (sp.get('collection_name') || '').trim(),
     random: sp.get('random') === '1',
     seed: clampSeed(sp.get('seed')),
   }
@@ -77,7 +80,7 @@ export const parseUrlState = (searchString = window.location.search, options = {
     collectionId: parsePositiveInt(sp.get('collection_id')),
     collectionName: (sp.get('collection_name') || '').trim(),
     tempSort: javTempSort,
-    hasVideo: normalizeJavHasVideo(sp.get('has_video') || 'yes'),
+    hasVideo: normalizeJavHasVideo(sp.get('has_video') || 'all'),
     random: sp.get('random') === '1',
     seed: clampSeed(sp.get('seed')),
   }
@@ -114,17 +117,14 @@ export const buildUrlFromState = (state, basePath = window.location.pathname) =>
       sp.set('studio_id', String(state.jav.studioId))
       if (state.jav.studioName) sp.set('studio_name', state.jav.studioName)
     }
-    if (state.jav.tab === 'list' && state.jav.hasVideo && state.jav.hasVideo !== 'yes') {
+    if (state.jav.tab === 'list' && state.jav.hasVideo && state.jav.hasVideo !== 'all') {
       sp.set('has_video', state.jav.hasVideo)
     }
     if (state.jav.tab === 'list' && state.jav.seriesId) {
       sp.set('series_id', String(state.jav.seriesId))
       if (state.jav.seriesName) sp.set('series_name', state.jav.seriesName)
     }
-    if (
-      (state.jav.tab === 'list' || state.jav.tab === 'collection') &&
-      state.jav.collectionId
-    ) {
+    if ((state.jav.tab === 'list' || state.jav.tab === 'collection') && state.jav.collectionId) {
       sp.set('collection_id', String(state.jav.collectionId))
       if (state.jav.collectionName) sp.set('collection_name', state.jav.collectionName)
     }
@@ -148,9 +148,17 @@ export const buildUrlFromState = (state, basePath = window.location.pathname) =>
   } else if (Array.isArray(state.directoryIds) && state.directoryIds.length === 0) {
     sp.set('directory_ids', '0')
   }
+  if (state.video.tab === 'collection') {
+    sp.set('tab', 'collection')
+  }
   if (state.video.search) sp.set('search', state.video.search)
+  const videoGridLike = state.video.tab === 'list' || state.video.tab === 'collection'
+  if (videoGridLike && state.video.collectionId) {
+    sp.set('collection_id', String(state.video.collectionId))
+    if (state.video.collectionName) sp.set('collection_name', state.video.collectionName)
+  }
   if (!state.video.random && state.video.tempSort) sp.set('temp_sort', state.video.tempSort)
-  if (state.video.tagIds?.length) {
+  if (state.video.tagIds?.length && state.video.tab === 'list') {
     sp.set('tag_ids', [...state.video.tagIds].sort((a, b) => a - b).join(','))
   }
   if (state.video.random) {
@@ -198,10 +206,13 @@ export const normalizeUrlStateFromStore = (store, tagsByName) => {
     view: store.viewMode === 'jav' ? 'jav' : 'video',
     directoryIds,
     video: {
+      tab: store.videoTab === 'collection' ? 'collection' : 'list',
       page: store.randomMode ? 1 : store.page,
       search: store.randomMode ? '' : (store.searchTerm || '').trim(),
       tempSort: store.randomMode ? '' : store.videoTempSort || '',
       tagIds: selectedIds,
+      collectionId: store.videoCollectionId || null,
+      collectionName: (store.videoCollectionName || '').trim(),
       random: store.randomMode,
       seed: store.randomMode ? store.randomSeed : null,
     },

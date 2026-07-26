@@ -13,6 +13,7 @@ export default function VideoGrid({
   onOpenScreenshots,
   onOpenMarkers,
   onTagClick,
+  onAddToCollection,
 }) {
   return (
     <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -30,6 +31,7 @@ export default function VideoGrid({
           onOpenScreenshots={onOpenScreenshots}
           onOpenMarkers={onOpenMarkers}
           onTagClick={onTagClick}
+          onAddToCollection={onAddToCollection}
         />
       ))}
     </div>

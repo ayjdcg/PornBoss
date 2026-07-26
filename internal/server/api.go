@@ -69,6 +69,8 @@ func RegisterRoutes(router *gin.Engine) {
 	router.DELETE("/collections/:id", deleteCollection)
 	router.POST("/collections/javs/add", addJavsToCollection)
 	router.POST("/collections/javs/remove", removeJavsFromCollection)
+	router.POST("/collections/videos/add", addVideosToCollection)
+	router.POST("/collections/videos/remove", removeVideosFromCollection)
 	router.POST("/collections/:id/analyze", analyzeCollection)
 	router.GET("/jav/codes/:code/images", listJavImages)
 	router.POST("/jav/codes/:code/images/download", downloadJavImages)

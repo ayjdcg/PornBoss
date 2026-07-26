@@ -166,7 +166,10 @@ func SetDirectoryMissingAndHideVideos(ctx context.Context, id int64, missing boo
 		dir.Missing = missing
 		return nil
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	return ReconcileJavMetadataOnlyInDirectory(ctx, id)
 }
 
 func hideVideoLocationsByDirectoryID(tx *gorm.DB, directoryID int64) error {
@@ -185,10 +188,17 @@ func hideVideoLocationsByDirectoryID(tx *gorm.DB, directoryID int64) error {
 
 // SetDirectoryDeletedAndHideVideos toggles deletion flag and hides/unhides its videos.
 func SetDirectoryDeletedAndHideVideos(ctx context.Context, id int64, deleted bool) (*models.Directory, error) {
-	return updateDirectoryWithVisibility(ctx, id, func(tx *gorm.DB, dir *models.Directory) error {
+	dir, err := updateDirectoryWithVisibility(ctx, id, func(tx *gorm.DB, dir *models.Directory) error {
 		dir.IsDelete = deleted
 		return nil
 	})
+	if err != nil || dir == nil {
+		return dir, err
+	}
+	if err := ReconcileJavMetadataOnlyInDirectory(ctx, id); err != nil {
+		return nil, err
+	}
+	return dir, nil
 }
 
 func updateDirectoryWithVisibility(ctx context.Context, id int64, mutate func(tx *gorm.DB, dir *models.Directory) error) (*models.Directory, error) {

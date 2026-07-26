@@ -46,6 +46,8 @@ export default function TopBar({
   isModifiedClick,
   javTab,
   onSwitchJavTab,
+  videoTab,
+  onSwitchVideoTab,
   filterSummary,
   onOpenJavQueryEditor,
   showDirectorySetupHint,
@@ -103,7 +105,7 @@ export default function TopBar({
 
   useEffect(() => {
     updateTopbarOffset()
-  }, [isJavMode, javTab, javRandomMode])
+  }, [isJavMode, javTab, javRandomMode, videoTab])
 
   useEffect(() => {
     if (!directoryMenuOpen) return
@@ -200,98 +202,110 @@ export default function TopBar({
                       {zh('图鉴入库', 'Import')}
                     </Button>
                     {javTab !== 'import' ? (
-                    <>
-                    <form
-                      onSubmit={onSubmitJavSearch}
-                      className="flex items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm"
-                    >
-                      <input
-                        value={javSearchInput}
-                        onChange={(e) => onJavSearchInputChange(e.target.value)}
-                        placeholder={
-                          javTab === 'idol'
-                            ? zh('搜索女优名称', 'Search idol name')
-                            : javTab === 'studio'
-                              ? zh('搜索片商名称', 'Search studio name')
-                              : javTab === 'series'
-                                ? zh('搜索系列名称', 'Search series name')
-                                : javTab === 'collection'
-                                  ? zh('搜索合集名称', 'Search collection name')
-                                  : zh('搜索番号或标题', 'Search code or title')
-                        }
-                        className="h-10 flex-1 border-0 bg-white px-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        aria-label={zh('搜索JAV', 'Search JAV')}
-                      />
-                      <Button
-                        component="a"
-                        href={javSearchHref}
-                        aria-label={zh('搜索JAV', 'Search JAV')}
-                        variant="contained"
-                        size="medium"
-                        onClick={(e) => {
-                          if (isModifiedClick(e)) return
-                          onSubmitJavSearch(e)
-                        }}
-                        sx={{
-                          borderTopLeftRadius: 0,
-                          borderBottomLeftRadius: 0,
-                          minHeight: '40px',
-                          height: '40px',
-                          px: 2.5,
-                        }}
-                      >
-                        <SearchIcon fontSize="small" />
-                      </Button>
-                    </form>
-                    <Button
-                      component="a"
-                      href={javRandomHref}
-                      startIcon={<ShuffleOutlinedIcon fontSize="small" />}
-                      variant="outlined"
-                      onClick={(e) => {
-                        if (isModifiedClick(e)) return
-                        e.preventDefault()
-                        onJavRandomClick?.()
-                      }}
-                    >
-                      {zh('随机', 'Random')}
-                    </Button>
-                    <Tooltip title={zh('标签管理', 'Tag management')} arrow>
-                      <Button
-                        variant="outlined"
-                        onClick={onOpenJavTagModal}
-                        aria-label={zh('标签管理', 'Tag management')}
-                        sx={{
-                          minWidth: 36,
-                          width: 36,
-                          height: 36,
-                          p: 0,
-                        }}
-                      >
-                        <LocalOfferOutlinedIcon fontSize="small" />
-                      </Button>
-                    </Tooltip>
-                    </>
+                      <>
+                        <form
+                          onSubmit={onSubmitJavSearch}
+                          className="flex items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm"
+                        >
+                          <input
+                            value={javSearchInput}
+                            onChange={(e) => onJavSearchInputChange(e.target.value)}
+                            placeholder={
+                              javTab === 'idol'
+                                ? zh('搜索女优名称', 'Search idol name')
+                                : javTab === 'studio'
+                                  ? zh('搜索片商名称', 'Search studio name')
+                                  : javTab === 'series'
+                                    ? zh('搜索系列名称', 'Search series name')
+                                    : javTab === 'collection'
+                                      ? zh('搜索合集名称', 'Search collection name')
+                                      : zh('搜索番号或标题', 'Search code or title')
+                            }
+                            className="h-10 flex-1 border-0 bg-white px-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            aria-label={zh('搜索JAV', 'Search JAV')}
+                          />
+                          <Button
+                            component="a"
+                            href={javSearchHref}
+                            aria-label={zh('搜索JAV', 'Search JAV')}
+                            variant="contained"
+                            size="medium"
+                            onClick={(e) => {
+                              if (isModifiedClick(e)) return
+                              onSubmitJavSearch(e)
+                            }}
+                            sx={{
+                              borderTopLeftRadius: 0,
+                              borderBottomLeftRadius: 0,
+                              minHeight: '40px',
+                              height: '40px',
+                              px: 2.5,
+                            }}
+                          >
+                            <SearchIcon fontSize="small" />
+                          </Button>
+                        </form>
+                        <Button
+                          component="a"
+                          href={javRandomHref}
+                          startIcon={<ShuffleOutlinedIcon fontSize="small" />}
+                          variant="outlined"
+                          onClick={(e) => {
+                            if (isModifiedClick(e)) return
+                            e.preventDefault()
+                            onJavRandomClick?.()
+                          }}
+                        >
+                          {zh('随机', 'Random')}
+                        </Button>
+                        <Tooltip title={zh('标签管理', 'Tag management')} arrow>
+                          <Button
+                            variant="outlined"
+                            onClick={onOpenJavTagModal}
+                            aria-label={zh('标签管理', 'Tag management')}
+                            sx={{
+                              minWidth: 36,
+                              width: 36,
+                              height: 36,
+                              p: 0,
+                            }}
+                          >
+                            <LocalOfferOutlinedIcon fontSize="small" />
+                          </Button>
+                        </Tooltip>
+                      </>
                     ) : (
-                    <Tooltip title={zh('标签管理', 'Tag management')} arrow>
-                      <Button
-                        variant="outlined"
-                        onClick={onOpenJavTagModal}
-                        aria-label={zh('标签管理', 'Tag management')}
-                        sx={{
-                          minWidth: 36,
-                          width: 36,
-                          height: 36,
-                          p: 0,
-                        }}
-                      >
-                        <LocalOfferOutlinedIcon fontSize="small" />
-                      </Button>
-                    </Tooltip>
+                      <Tooltip title={zh('标签管理', 'Tag management')} arrow>
+                        <Button
+                          variant="outlined"
+                          onClick={onOpenJavTagModal}
+                          aria-label={zh('标签管理', 'Tag management')}
+                          sx={{
+                            minWidth: 36,
+                            width: 36,
+                            height: 36,
+                            p: 0,
+                          }}
+                        >
+                          <LocalOfferOutlinedIcon fontSize="small" />
+                        </Button>
+                      </Tooltip>
                     )}
                   </div>
                 ) : (
-                  <>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant={videoTab === 'list' ? 'contained' : 'outlined'}
+                      onClick={() => onSwitchVideoTab?.('list')}
+                    >
+                      {zh('视频', 'Videos')}
+                    </Button>
+                    <Button
+                      variant={videoTab === 'collection' ? 'contained' : 'outlined'}
+                      onClick={() => onSwitchVideoTab?.('collection')}
+                    >
+                      {zh('合集', 'Collections')}
+                    </Button>
                     <form
                       onSubmit={onSubmitVideoSearch}
                       className="flex items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm"
@@ -299,7 +313,11 @@ export default function TopBar({
                       <input
                         value={videoSearchInput}
                         onChange={(e) => onVideoSearchInputChange(e.target.value)}
-                        placeholder={zh('搜索文件名', 'Search filename')}
+                        placeholder={
+                          videoTab === 'collection'
+                            ? zh('搜索合集名称', 'Search collection name')
+                            : zh('搜索文件名', 'Search filename')
+                        }
                         className="h-10 flex-1 border-0 bg-white px-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         aria-label={zh('搜索视频', 'Search videos')}
                       />
@@ -324,29 +342,33 @@ export default function TopBar({
                         <SearchIcon fontSize="small" />
                       </Button>
                     </form>
-                    <div className="flex items-center gap-2">
+                    {videoTab !== 'collection' ? (
+                      <div className="flex items-center gap-2">
+                        <Button
+                          component="a"
+                          href={randomHref}
+                          startIcon={<ShuffleOutlinedIcon fontSize="small" />}
+                          variant="outlined"
+                          onClick={(e) => {
+                            if (isModifiedClick(e)) return
+                            e.preventDefault()
+                            onRandomClick()
+                          }}
+                        >
+                          {zh('随机', 'Random')}
+                        </Button>
+                      </div>
+                    ) : null}
+                    {videoTab === 'list' ? (
                       <Button
-                        component="a"
-                        href={randomHref}
-                        startIcon={<ShuffleOutlinedIcon fontSize="small" />}
+                        startIcon={<LocalOfferOutlinedIcon fontSize="small" />}
                         variant="outlined"
-                        onClick={(e) => {
-                          if (isModifiedClick(e)) return
-                          e.preventDefault()
-                          onRandomClick()
-                        }}
+                        onClick={onOpenTagModal}
                       >
-                        {zh('随机', 'Random')}
+                        {zh('标签', 'Tag')}
                       </Button>
-                    </div>
-                    <Button
-                      startIcon={<LocalOfferOutlinedIcon fontSize="small" />}
-                      variant="outlined"
-                      onClick={onOpenTagModal}
-                    >
-                      {zh('标签', 'Tag')}
-                    </Button>
-                  </>
+                    ) : null}
+                  </div>
                 )}
 
                 {isJavMode ? (

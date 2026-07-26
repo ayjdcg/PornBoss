@@ -18,6 +18,10 @@ type PlayOptions struct {
 	DataDir      string
 	VideoID      int64
 	StartTimeSec float64
+	DurationSec  float64
+	APIBase      string
+	MarkerNote   string
+	Chapters     []Chapter
 }
 
 // PlayVideo launches mpv to play the given file path.
@@ -59,10 +63,20 @@ func buildCommand(path string, options PlayOptions) (*exec.Cmd, error) {
 	args = append(args, buildThumbfastScriptArgs(mpvPath)...)
 	args = append(args, "--script="+modernZ.ScriptPath)
 	args = append(args, "--script="+modernZ.ThumbfastScriptPath)
+	if markerArgs, err := buildMarkerScriptArgs(options); err != nil {
+		return nil, err
+	} else if len(markerArgs) > 0 {
+		args = append(args, markerArgs...)
+	}
 	if screenshotArgs, err := buildPlaybackScreenshotArgs(options); err != nil {
 		return nil, err
 	} else if len(screenshotArgs) > 0 {
 		args = append(args, screenshotArgs...)
+	}
+	if chaptersArgs, err := buildPlaybackChaptersArgs(options); err != nil {
+		return nil, err
+	} else if len(chaptersArgs) > 0 {
+		args = append(args, chaptersArgs...)
 	}
 	if hotkeyHint, err := buildStartupHotkeyHint(); err != nil {
 		return nil, err

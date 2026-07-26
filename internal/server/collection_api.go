@@ -95,6 +95,47 @@ func deleteCollection(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+type collectionVideoBatchRequest struct {
+	CollectionID int64   `json:"collection_id"`
+	VideoIDs     []int64 `json:"video_ids"`
+}
+
+func addVideosToCollection(c *gin.Context) {
+	var req collectionVideoBatchRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid payload"})
+		return
+	}
+	if req.CollectionID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "collection_id must be positive"})
+		return
+	}
+	if err := dbpkg.AddVideosToCollection(c.Request.Context(), req.CollectionID, req.VideoIDs); err != nil {
+		logging.Error("add videos to collection: %v", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func removeVideosFromCollection(c *gin.Context) {
+	var req collectionVideoBatchRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid payload"})
+		return
+	}
+	if req.CollectionID <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "collection_id must be positive"})
+		return
+	}
+	if err := dbpkg.RemoveVideosFromCollection(c.Request.Context(), req.CollectionID, req.VideoIDs); err != nil {
+		logging.Error("remove videos from collection: %v", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
 type collectionJavBatchRequest struct {
 	CollectionID int64   `json:"collection_id"`
 	JavIDs       []int64 `json:"jav_ids"`

@@ -12,6 +12,7 @@ export async function fetchVideos({
   seed = null,
   directoryIds = [],
   hideJav = true,
+  collectionId = null,
 } = {}) {
   const params = new URLSearchParams()
   params.set('limit', String(limit))
@@ -22,6 +23,7 @@ export async function fetchVideos({
   if (seed != null) params.set('seed', String(seed))
   if (directoryIds.length) params.set('directory_ids', directoryIds.join(','))
   params.set('hide_jav', hideJav ? '1' : '0')
+  if (collectionId) params.set('collection_id', String(collectionId))
   const res = await fetch(`/videos?${params.toString()}`)
   if (!res.ok) throw new Error(zh('加载视频失败', 'Failed to load videos'))
   const data = await res.json()
@@ -229,9 +231,12 @@ export async function fetchJavImages(code) {
 }
 
 export async function deleteJavImage(code, name) {
-  const res = await fetch(`/jav/codes/${encodeURIComponent(code)}/images/${encodeURIComponent(name)}`, {
-    method: 'DELETE',
-  })
+  const res = await fetch(
+    `/jav/codes/${encodeURIComponent(code)}/images/${encodeURIComponent(name)}`,
+    {
+      method: 'DELETE',
+    }
+  )
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.error || zh('删除图片失败', 'Failed to delete image'))
@@ -401,7 +406,7 @@ export async function fetchJavs({
   if (sort) params.set('sort', sort)
   if (seed != null) params.set('seed', String(seed))
   if (directoryIds.length) params.set('directory_ids', directoryIds.join(','))
-  if (hasVideo && hasVideo !== 'yes') params.set('has_video', hasVideo)
+  if (hasVideo) params.set('has_video', hasVideo)
   if (deleted) params.set('deleted', deleted)
   const res = await fetch(`/jav?${params.toString()}`)
   if (!res.ok) {
@@ -757,6 +762,30 @@ export async function removeJavsFromCollection(collectionId, javIds) {
     method: 'POST',
     headers: jsonHeaders,
     body: JSON.stringify({ collection_id: collectionId, jav_ids: javIds }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('移出合集失败', 'Failed to remove from collection'))
+  }
+}
+
+export async function addVideosToCollection(collectionId, videoIds) {
+  const res = await fetch('/collections/videos/add', {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ collection_id: collectionId, video_ids: videoIds }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('加入合集失败', 'Failed to add to collection'))
+  }
+}
+
+export async function removeVideosFromCollection(collectionId, videoIds) {
+  const res = await fetch('/collections/videos/remove', {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ collection_id: collectionId, video_ids: videoIds }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))

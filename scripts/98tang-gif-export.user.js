@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Discuz 帖子 GIF 链接导出
 // @namespace    pornboss-tools
-// @version      1.1.0
+// @version      1.2.0
 // @description  一键导出本页 GIF 链接到 gifs.txt（自动滚到底触发懒加载）
 // @author       you
 // @match        *://*/*
@@ -40,22 +40,14 @@
 
   function collectGifUrls() {
     const urls = [];
-    const seenAid = new Set();
     const seenUrl = new Set();
 
     for (const img of document.querySelectorAll('img[id^="aimg_"], ignore_js_op img')) {
       const url = pickUrl(img);
       if (!isGifUrl(url)) continue;
 
-      const aid = img.getAttribute('aid');
-      const urlKey = url.split('?')[0];
-
-      if (aid) {
-        if (seenAid.has(aid)) continue;
-        seenAid.add(aid);
-      } else if (seenUrl.has(urlKey)) {
-        continue;
-      }
+      const urlKey = url.split('?')[0].toLowerCase();
+      if (seenUrl.has(urlKey)) continue;
       seenUrl.add(urlKey);
       urls.push(url);
     }

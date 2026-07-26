@@ -189,6 +189,12 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
             <p className="truncate text-sm text-gray-500" title={title}>
               {title}
             </p>
+            <p className="mt-1 text-xs text-gray-400">
+              {zh(
+                '提示：用 MPV 播放时按 M 可在当前进度打点（备注默认为「标记」，可在此修改）。',
+                'Tip: while playing with MPV, press M to mark the current time (default note “标记”, editable here).'
+              )}
+            </p>
           </div>
           <button
             type="button"

@@ -10,13 +10,15 @@ export default function JavCollectionListView({
   onCreateClick,
   onRefresh,
   buildCollectionUrl,
+  title = zh('JAV 合集', 'JAV Collections'),
+  contentKind = 'jav',
 }) {
   const list = Array.isArray(items) ? items : []
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-gray-900">{zh('JAV 合集', 'JAV Collections')}</h1>
+        <h1 className="text-lg font-semibold text-gray-900">{title}</h1>
         <div className="flex gap-2">
           <Button variant="outlined" size="small" onClick={onRefresh} disabled={loading}>
             {zh('刷新', 'Refresh')}
@@ -47,6 +49,7 @@ export default function JavCollectionListView({
               item={item}
               href={buildCollectionUrl?.(item)}
               onOpenCollection={onOpenCollection}
+              contentKind={contentKind}
             />
           ))}
         </div>
@@ -55,10 +58,19 @@ export default function JavCollectionListView({
   )
 }
 
-function CollectionCard({ item, href, onOpenCollection }) {
-  const cover = item?.sample_code ? `/jav/${encodeURIComponent(item.sample_code)}/cover` : null
+function CollectionCard({ item, href, onOpenCollection, contentKind = 'jav' }) {
+  const cover =
+    contentKind === 'video' && item?.sample_video_id
+      ? `/videos/${item.sample_video_id}/thumbnail`
+      : item?.sample_code
+        ? `/jav/${encodeURIComponent(item.sample_code)}/cover`
+        : null
   const name = item?.name || zh('未命名合集', 'Untitled collection')
-  const workCount = item?.count || 0
+  const workCount = contentKind === 'video' ? item?.video_count || 0 : item?.count || 0
+  const workCountLabel =
+    contentKind === 'video'
+      ? zh(`${workCount} 个视频`, `${workCount} videos`)
+      : zh(`${workCount} 部作品`, `${workCount} works`)
   const description = String(item?.description || '').trim()
 
   const handleClick = (e) => {
@@ -106,9 +118,7 @@ function CollectionCard({ item, href, onOpenCollection }) {
         {description ? (
           <div className="line-clamp-2 text-xs text-gray-600">{description}</div>
         ) : null}
-        <div className="text-xs text-gray-500">
-          {zh(`${workCount} 部作品`, `${workCount} works`)}
-        </div>
+        <div className="text-xs text-gray-500">{workCountLabel}</div>
       </div>
     </a>
   )

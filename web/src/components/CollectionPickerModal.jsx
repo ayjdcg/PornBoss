@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { Button } from '@mui/material'
 import { zh } from '@/utils/i18n'
 
-function membershipForCollection(collectionId, javTargetIds, javItems) {
-  const ids = (javTargetIds || [])
+function membershipForCollection(collectionId, targetIds, items) {
+  const ids = (targetIds || [])
     .map((id) => Number(id))
     .filter((id) => Number.isFinite(id) && id > 0)
   if (!ids.length) return 'unknown'
   const idSet = new Set(ids)
-  const rows = (javItems || []).filter((j) => idSet.has(Number(j?.id)))
+  const rows = (items || []).filter((row) => idSet.has(Number(row?.id)))
   if (rows.length === 0) return 'unknown'
   let inCount = 0
   for (const row of rows) {
@@ -27,8 +27,9 @@ export default function CollectionPickerModal({
   loading,
   onPick,
   onCreateNew,
-  javTargetIds = [],
-  javItems = [],
+  contentKind = 'jav',
+  targetIds = [],
+  items = [],
 }) {
   const [q, setQ] = useState('')
   useEffect(() => {
@@ -43,6 +44,7 @@ export default function CollectionPickerModal({
           .includes(q.trim().toLowerCase())
       )
     : rows
+  const countFor = (row) => (contentKind === 'video' ? row?.video_count || 0 : row?.count || 0)
 
   if (!open) return null
 
@@ -76,8 +78,8 @@ export default function CollectionPickerModal({
           ) : (
             <ul>
               {filtered.map((c) => {
-                const mem = membershipForCollection(c.id, javTargetIds, javItems)
-                const showBadge = javTargetIds?.length > 0 && (mem === 'all' || mem === 'partial')
+                const mem = membershipForCollection(c.id, targetIds, items)
+                const showBadge = targetIds?.length > 0 && (mem === 'all' || mem === 'partial')
                 return (
                   <li key={c.id}>
                     <button
@@ -93,7 +95,7 @@ export default function CollectionPickerModal({
                     >
                       <span className="min-w-0">
                         <span className="font-medium">{c.name}</span>
-                        <span className="ml-2 text-xs text-gray-500">({c.count || 0})</span>
+                        <span className="ml-2 text-xs text-gray-500">({countFor(c)})</span>
                       </span>
                       {showBadge ? (
                         <span

@@ -1,0 +1,14 @@
+---
+description: Windows 发布打包。用户说打包、release、打 exe、做双击启动包时立即执行，不要重新探索流程。
+alwaysApply: false
+---
+
+# Windows Release 打包
+
+用户要求打包时：直接执行，不要再查文档或试探命令。详细步骤见 `.cursor/skills/windows-release-package/SKILL.md`。
+
+默认目标：`windows-x86_64`。版本号用户未指定则用 `0.1.0`（或沿用上次）。
+
+完成后只汇报：
+- 可双击路径：`release/pornboss-<ver>-windows-x86_64/pornboss.exe`
+- zip 路径（若已生成）

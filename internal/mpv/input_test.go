@@ -68,6 +68,9 @@ func TestBuildInputConfContentIncludesDefaultScreenshotKey(t *testing.T) {
 	if !strings.Contains(content, "e screenshot\n") {
 		t.Fatalf("expected e screenshot in mpv input config, got %q", content)
 	}
+	if !strings.Contains(content, "m script-binding pornboss_marker/mark\n") {
+		t.Fatalf("expected m marker binding in mpv input config, got %q", content)
+	}
 	if !strings.Contains(content, "q no-osd add volume -5\n") {
 		t.Fatalf("expected q no-osd volume down in mpv input config, got %q", content)
 	}
@@ -100,6 +103,7 @@ func TestBuildStartupHotkeyHintIncludesDefaultHotkeys(t *testing.T) {
 		"q：音量 -5%",
 		"w：音量 +5%",
 		"e：截图",
+		"m：时间点标记",
 		"空格：暂停/继续",
 		"ESC：退出",
 		"你可在「全局设置 → MPV播放器 → 基础设置」里关闭此信息显示",

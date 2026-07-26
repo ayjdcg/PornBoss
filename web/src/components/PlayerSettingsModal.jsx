@@ -54,7 +54,8 @@ export default function PlayerSettingsModal({ hotkeys, onSave }) {
     setSuccess('')
   }
 
-  const actionNeedsAmount = (action) => action !== PLAYER_HOTKEY_ACTIONS.SCREENSHOT
+  const actionNeedsAmount = (action) =>
+    action !== PLAYER_HOTKEY_ACTIONS.SCREENSHOT && action !== PLAYER_HOTKEY_ACTIONS.MARKER
 
   const handleReset = () => {
     setRows(createRows(DEFAULT_PLAYER_HOTKEYS))
@@ -171,7 +172,8 @@ export default function PlayerSettingsModal({ hotkeys, onSave }) {
                 setRowValue(row.id, {
                   action: nextAction,
                   amount:
-                    nextAction === PLAYER_HOTKEY_ACTIONS.SCREENSHOT
+                    nextAction === PLAYER_HOTKEY_ACTIONS.SCREENSHOT ||
+                    nextAction === PLAYER_HOTKEY_ACTIONS.MARKER
                       ? '0'
                       : nextAction === PLAYER_HOTKEY_ACTIONS.VOLUME
                         ? '10'
@@ -185,6 +187,7 @@ export default function PlayerSettingsModal({ hotkeys, onSave }) {
               <option value={PLAYER_HOTKEY_ACTIONS.SEEK}>{zh('调节进度', 'Seek')}</option>
               <option value={PLAYER_HOTKEY_ACTIONS.VOLUME}>{zh('调节音量', 'Volume')}</option>
               <option value={PLAYER_HOTKEY_ACTIONS.SCREENSHOT}>{zh('截图', 'Screenshot')}</option>
+              <option value={PLAYER_HOTKEY_ACTIONS.MARKER}>{zh('时间点标记', 'Timeline marker')}</option>
             </select>
             {actionNeedsAmount(row.action) ? (
               <div className="flex items-center gap-2">

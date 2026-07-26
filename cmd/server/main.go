@@ -104,6 +104,10 @@ func main() {
 	common.DB = database
 	applyRuntimeConfig(ctx)
 
+	if err := db.ReconcileAllJavMetadataOnly(ctx); err != nil {
+		logger.Printf("reconcile jav metadata_only on startup failed: %v", err)
+	}
+
 	var activeDirs []models.Directory
 	if dirs, err := db.ListDirectories(ctx); err == nil {
 		activeDirs = dirs

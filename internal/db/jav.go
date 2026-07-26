@@ -570,12 +570,13 @@ func applyJavDeletedFilter(q *gorm.DB, deleted string) *gorm.DB {
 
 func applyJavHasVideoFilter(q *gorm.DB, hasVideo string, validLocation *gorm.DB) *gorm.DB {
 	switch strings.ToLower(strings.TrimSpace(hasVideo)) {
+	case "yes", "has", "video":
+		return q.Where("EXISTS (?)", validLocation)
 	case "no", "metadata", "metadata_only":
 		return q.Where("COALESCE(jav.metadata_only, 0) <> 0")
-	case "all":
-		return q.Where("(COALESCE(jav.metadata_only, 0) <> 0) OR EXISTS (?)", validLocation)
 	default:
-		return q.Where("EXISTS (?)", validLocation)
+		// Default and "all": show entries with local files and metadata-only entries.
+		return q.Where("(COALESCE(jav.metadata_only, 0) <> 0) OR EXISTS (?)", validLocation)
 	}
 }
 
@@ -1771,14 +1772,71 @@ func setVideoLocationJavIDTx(tx *gorm.DB, locationID, expectedVideoID, javID int
 	return nil
 }
 
+// ReconcileAllJavMetadataOnly syncs metadata_only for every jav referenced by any file location.
+func ReconcileAllJavMetadataOnly(ctx context.Context) error {
+	var javIDs []int64
+	if err := common.DB.WithContext(ctx).
+		Model(&models.VideoLocation{}).
+		Where("jav_id IS NOT NULL").
+		Distinct("jav_id").
+		Pluck("jav_id", &javIDs).Error; err != nil {
+		return fmt.Errorf("list jav ids for metadata reconcile: %w", err)
+	}
+	return SyncJavMetadataOnlyForJavIDs(ctx, javIDs)
+}
+
+// ReconcileJavMetadataOnlyInDirectory syncs metadata_only for every jav linked to locations in a directory.
+func ReconcileJavMetadataOnlyInDirectory(ctx context.Context, directoryID int64) error {
+	if directoryID <= 0 {
+		return nil
+	}
+	var javIDs []int64
+	if err := common.DB.WithContext(ctx).
+		Model(&models.VideoLocation{}).
+		Where("directory_id = ?", directoryID).
+		Where("jav_id IS NOT NULL").
+		Distinct("jav_id").
+		Pluck("jav_id", &javIDs).Error; err != nil {
+		return fmt.Errorf("list jav ids for directory %d: %w", directoryID, err)
+	}
+	return SyncJavMetadataOnlyForJavIDs(ctx, javIDs)
+}
+
+// SyncJavMetadataOnlyForJavIDs sets metadata_only based on whether each jav still has active file locations.
+func SyncJavMetadataOnlyForJavIDs(ctx context.Context, javIDs []int64) error {
+	javIDs = uniqueInt64s(javIDs)
+	if len(javIDs) == 0 {
+		return nil
+	}
+	return common.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, javID := range javIDs {
+			if err := syncJavMetadataOnlyTx(tx, javID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func syncJavMetadataOnlyTx(tx *gorm.DB, javID int64) error {
+	if tx == nil || javID <= 0 {
+		return nil
+	}
+	hasVideo, err := javHasActiveVideoLocationTx(tx, javID)
+	if err != nil {
+		return err
+	}
+	flag := !hasVideo
+	return tx.Model(&models.Jav{}).
+		Where("id = ?", javID).
+		Update("metadata_only", flag).Error
+}
+
 func clearJavMetadataOnlyTx(tx *gorm.DB, javID int64) error {
 	if tx == nil || javID <= 0 {
 		return nil
 	}
-	return tx.Model(&models.Jav{}).
-		Where("id = ?", javID).
-		Where("COALESCE(metadata_only, 0) <> 0").
-		Update("metadata_only", false).Error
+	return syncJavMetadataOnlyTx(tx, javID)
 }
 
 func clearJavLinkFlagsTx(tx *gorm.DB, javID int64) error {

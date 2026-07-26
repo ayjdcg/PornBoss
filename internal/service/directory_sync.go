@@ -134,6 +134,9 @@ func syncDirectory(ctx context.Context, directory models.Directory, javLinks *ja
 		if err := hideUnprocessedVideoLocations(scanCtx, state.processedLocationIDs, summary, directory.ID); err != nil {
 			return nil, err
 		}
+		if err := db.ReconcileJavMetadataOnlyInDirectory(scanCtx, directory.ID); err != nil {
+			return nil, err
+		}
 		summary.Directories = 1
 	}
 	summary.Duration = time.Since(start)

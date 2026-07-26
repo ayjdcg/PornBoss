@@ -49,6 +49,7 @@ var defaultHotkeys = []hotkeyConfig{
 	{Key: "q", Action: "volume", Amount: -5},
 	{Key: "w", Action: "volume", Amount: 5},
 	{Key: "e", Action: "screenshot", Amount: 0},
+	{Key: "m", Action: "marker", Amount: 0},
 }
 
 var (
@@ -140,6 +141,8 @@ func buildInputConfContent() (string, error) {
 			lines = append(lines, fmt.Sprintf("%s no-osd add volume %s", keyName, formatAmount(item.Amount)))
 		case "screenshot":
 			lines = append(lines, fmt.Sprintf("%s screenshot", keyName))
+		case "marker":
+			lines = append(lines, fmt.Sprintf("%s script-binding pornboss_marker/mark", keyName))
 		}
 	}
 
@@ -175,6 +178,8 @@ func buildStartupHotkeyHint() (string, error) {
 			parts = append(parts, fmt.Sprintf("%s：音量 %s%%", keyName, formatSignedAmount(item.Amount)))
 		case "screenshot":
 			parts = append(parts, fmt.Sprintf("%s：截图", keyName))
+		case "marker":
+			parts = append(parts, fmt.Sprintf("%s：时间点标记", keyName))
 		}
 	}
 	parts = append(parts, "空格：暂停/继续")
@@ -228,10 +233,10 @@ func normalizeHotkeys(items []hotkeyConfig) []hotkeyConfig {
 		}
 
 		action := strings.ToLower(strings.TrimSpace(item.Action))
-		if action != "seek" && action != "volume" && action != "screenshot" {
+		if action != "seek" && action != "volume" && action != "screenshot" && action != "marker" {
 			continue
 		}
-		if action != "screenshot" && item.Amount == 0 {
+		if action != "screenshot" && action != "marker" && item.Amount == 0 {
 			continue
 		}
 		if action == "volume" && (item.Amount < -100 || item.Amount > 100) {
@@ -251,11 +256,26 @@ func normalizeHotkeys(items []hotkeyConfig) []hotkeyConfig {
 		})
 	}
 
+	if !hasHotkeyAction(normalized, "marker") {
+		if _, exists := seen["m"]; !exists {
+			normalized = append(normalized, hotkeyConfig{Key: "m", Action: "marker", Amount: 0})
+		}
+	}
+
 	return normalized
 }
 
+func hasHotkeyAction(items []hotkeyConfig, action string) bool {
+	for _, item := range items {
+		if item.Action == action {
+			return true
+		}
+	}
+	return false
+}
+
 func normalizedHotkeyAmount(action string, amount float64) float64 {
-	if action == "screenshot" {
+	if action == "screenshot" || action == "marker" {
 		return 0
 	}
 	return amount

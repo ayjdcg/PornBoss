@@ -2169,3 +2169,152 @@ func TestSoftDeleteAndRestoreJavMetadata(t *testing.T) {
 		t.Fatalf("want restored jav visible, total=%d", total)
 	}
 }
+
+func TestSyncJavMetadataOnlyAfterHideLocation(t *testing.T) {
+	ctx := context.Background()
+	gdb := openTestDB(t)
+	now := time.Unix(1710000000, 0).UTC()
+
+	dir := models.Directory{Path: "/tmp/media-hide"}
+	if err := gdb.Create(&dir).Error; err != nil {
+		t.Fatalf("create directory: %v", err)
+	}
+
+	javRec := models.Jav{
+		Code:      "HID-001",
+		Title:     "hide me",
+		FetchedAt: now,
+	}
+	if err := gdb.Create(&javRec).Error; err != nil {
+		t.Fatalf("create jav: %v", err)
+	}
+
+	video := models.Video{
+		DirectoryID: dir.ID,
+		Path:        "hide.mp4",
+		Filename:    "hide.mp4",
+		Fingerprint: "fp-hide",
+		JavID:       int64Ptr(javRec.ID),
+		ModifiedAt:  now,
+	}
+	if err := gdb.Create(&video).Error; err != nil {
+		t.Fatalf("create video: %v", err)
+	}
+	createVideoLocationsForVideos(t, gdb, video)
+
+	var loc models.VideoLocation
+	if err := gdb.Where("video_id = ?", video.ID).First(&loc).Error; err != nil {
+		t.Fatalf("load location: %v", err)
+	}
+
+	items, total, err := SearchJav(ctx, nil, nil, "HID-001", "code", 20, 0, nil, nil, 0, 0, 0, "yes", "")
+	if err != nil {
+		t.Fatalf("search with video: %v", err)
+	}
+	if total != 1 || len(items) != 1 || items[0].MetadataOnly {
+		t.Fatalf("want active jav with file, got total=%d items=%#v", total, items)
+	}
+
+	if err := HideVideoLocationsByIDs(ctx, []int64{loc.ID}); err != nil {
+		t.Fatalf("hide location: %v", err)
+	}
+
+	var updated models.Jav
+	if err := gdb.First(&updated, javRec.ID).Error; err != nil {
+		t.Fatalf("reload jav: %v", err)
+	}
+	if !updated.MetadataOnly {
+		t.Fatal("jav should become metadata-only after file location is hidden")
+	}
+
+	items, total, err = SearchJav(ctx, nil, nil, "HID-001", "code", 20, 0, nil, nil, 0, 0, 0, "yes", "")
+	if err != nil {
+		t.Fatalf("search yes after hide: %v", err)
+	}
+	if total != 0 {
+		t.Fatalf("has-video filter should be empty, total=%d", total)
+	}
+
+	items, total, err = SearchJav(ctx, nil, nil, "HID-001", "code", 20, 0, nil, nil, 0, 0, 0, "no", "")
+	if err != nil {
+		t.Fatalf("search metadata only: %v", err)
+	}
+	if total != 1 || len(items) != 1 || !items[0].MetadataOnly {
+		t.Fatalf("want metadata-only jav visible, total=%d items=%#v", total, items)
+	}
+
+	if err := SoftDeleteJavMetadata(ctx, javRec.ID); err != nil {
+		t.Fatalf("soft delete metadata-only jav: %v", err)
+	}
+
+	if _, err := UpsertVideoLocation(ctx, video.ID, dir.ID, "hide.mp4", now); err != nil {
+		t.Fatalf("restore location: %v", err)
+	}
+	if err := ReconcileJavMetadataOnlyInDirectory(ctx, dir.ID); err != nil {
+		t.Fatalf("reconcile after restore: %v", err)
+	}
+
+	if err := gdb.First(&updated, javRec.ID).Error; err != nil {
+		t.Fatalf("reload jav after restore: %v", err)
+	}
+	if updated.MetadataOnly {
+		t.Fatal("jav should no longer be metadata-only after file returns")
+	}
+}
+
+func TestSearchJavDefaultIncludesMetadataOnly(t *testing.T) {
+	ctx := context.Background()
+	gdb := openTestDB(t)
+	now := time.Unix(1710000000, 0).UTC()
+
+	metadataOnly := models.Jav{
+		Code:         "INF-001",
+		Title:        "info only",
+		MetadataOnly: true,
+		FetchedAt:    now,
+	}
+	withVideo := models.Jav{
+		Code:      "VID-001",
+		Title:     "with file",
+		FetchedAt: now,
+	}
+	if err := gdb.Create(&metadataOnly).Error; err != nil {
+		t.Fatalf("create metadata-only jav: %v", err)
+	}
+	if err := gdb.Create(&withVideo).Error; err != nil {
+		t.Fatalf("create jav with file: %v", err)
+	}
+
+	dir := models.Directory{Path: "/tmp/media-default"}
+	if err := gdb.Create(&dir).Error; err != nil {
+		t.Fatalf("create directory: %v", err)
+	}
+	video := models.Video{
+		DirectoryID: dir.ID,
+		Path:        "vid.mp4",
+		Filename:    "vid.mp4",
+		Fingerprint: "fp-default",
+		JavID:       int64Ptr(withVideo.ID),
+		ModifiedAt:  now,
+	}
+	if err := gdb.Create(&video).Error; err != nil {
+		t.Fatalf("create video: %v", err)
+	}
+	createVideoLocationsForVideos(t, gdb, video)
+
+	items, total, err := SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0, "", "")
+	if err != nil {
+		t.Fatalf("SearchJav default filter: %v", err)
+	}
+	if total != 2 || len(items) != 2 {
+		t.Fatalf("default filter should include metadata-only and active jav: total=%d len=%d items=%#v", total, len(items), items)
+	}
+
+	items, total, err = SearchJav(ctx, nil, nil, "", "code", 20, 0, nil, nil, 0, 0, 0, "yes", "")
+	if err != nil {
+		t.Fatalf("SearchJav yes filter: %v", err)
+	}
+	if total != 1 || len(items) != 1 || items[0].ID != withVideo.ID {
+		t.Fatalf("yes filter should only include active jav: total=%d items=%#v", total, items)
+	}
+}

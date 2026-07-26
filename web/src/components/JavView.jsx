@@ -62,7 +62,7 @@ export default function JavView({
   onLoadMore,
   loadingMore,
   hasMore,
-  javHasVideo = 'yes',
+  javHasVideo = 'all',
   onJavHasVideoChange,
 }) {
   const contentClass = javRandomMode ? 'mt-4' : ''

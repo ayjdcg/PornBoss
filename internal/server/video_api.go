@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,15 +42,24 @@ func listVideos(c *gin.Context) {
 		}
 		seed = &parsed
 	}
+	collectionID := int64(0)
+	if collectionParam := strings.TrimSpace(c.Query("collection_id")); collectionParam != "" {
+		parsed, err := strconv.ParseInt(collectionParam, 10, 64)
+		if err != nil || parsed <= 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid collection_id"})
+			return
+		}
+		collectionID = parsed
+	}
 
-	videos, err := dbpkg.ListVideos(c.Request.Context(), limit, offset, tagFilter, search, sort, seed, directoryIDs, hideJav)
+	videos, err := dbpkg.ListVideos(c.Request.Context(), limit, offset, tagFilter, search, sort, seed, directoryIDs, hideJav, collectionID)
 	if err != nil {
 		logging.Error("list videos error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
 
-	total, err := dbpkg.CountVideos(c.Request.Context(), tagFilter, search, directoryIDs, hideJav)
+	total, err := dbpkg.CountVideos(c.Request.Context(), tagFilter, search, directoryIDs, hideJav, collectionID)
 	if err != nil {
 		logging.Error("count videos error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
@@ -292,10 +302,14 @@ func playVideoFile(c *gin.Context) {
 	if common.AppConfig != nil {
 		dataDir = filepath.Dir(common.AppConfig.DatabasePath)
 	}
+	chapters, durationSec := loadPlaybackChapters(c.Request.Context(), videoID)
 	if err := mpv.PlayVideo(fullPath, mpv.PlayOptions{
 		DataDir:      dataDir,
 		VideoID:      videoID,
 		StartTimeSec: req.StartTimeSec,
+		DurationSec:  durationSec,
+		APIBase:      playbackAPIBase(c),
+		Chapters:     chapters,
 	}); err != nil {
 		logging.Error("play video file error: %v", err)
 		if strings.Contains(err.Error(), "mpv not found") {
@@ -311,6 +325,45 @@ func playVideoFile(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+}
+
+func loadPlaybackChapters(ctx context.Context, videoID int64) (chapters []mpv.Chapter, durationSec float64) {
+	if videoID <= 0 {
+		return nil, 0
+	}
+	if video, err := dbpkg.GetVideo(ctx, videoID); err != nil {
+		logging.Error("get video for playback chapters: %v", err)
+	} else if video != nil && video.DurationSec > 0 {
+		durationSec = float64(video.DurationSec)
+	}
+	markers, err := dbpkg.ListVideoMarkers(ctx, videoID)
+	if err != nil {
+		logging.Error("list video markers for playback: %v", err)
+		return nil, durationSec
+	}
+	if len(markers) == 0 {
+		return nil, durationSec
+	}
+	chapters = make([]mpv.Chapter, 0, len(markers))
+	for _, marker := range markers {
+		chapters = append(chapters, mpv.Chapter{
+			TimeSec: marker.TimeSec,
+			Title:   marker.Note,
+		})
+	}
+	return chapters, durationSec
+}
+
+func playbackAPIBase(c *gin.Context) string {
+	host := strings.TrimSpace(c.Request.Host)
+	if host == "" {
+		return "http://127.0.0.1:17654"
+	}
+	_, port, err := net.SplitHostPort(host)
+	if err != nil || strings.TrimSpace(port) == "" {
+		return "http://127.0.0.1:17654"
+	}
+	return "http://127.0.0.1:" + port
 }
 
 func revealVideoLocation(c *gin.Context) {

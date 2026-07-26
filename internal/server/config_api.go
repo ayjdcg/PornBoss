@@ -273,11 +273,11 @@ func updateConfig(c *gin.Context) {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "duplicate player hotkeys"})
 				return
 			}
-			if action != "seek" && action != "volume" && action != "screenshot" {
+			if action != "seek" && action != "volume" && action != "screenshot" && action != "marker" {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid player hotkey action"})
 				return
 			}
-			if action != "screenshot" && item.Amount == 0 {
+			if action != "screenshot" && action != "marker" && item.Amount == 0 {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "player hotkey amount required"})
 				return
 			}
@@ -361,7 +361,7 @@ func normalizeProxyHost(host string) (string, bool) {
 }
 
 func normalizedPlayerHotkeyAmount(action string, amount float64) float64 {
-	if action == "screenshot" {
+	if action == "screenshot" || action == "marker" {
 		return 0
 	}
 	return amount

@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,8 @@ import (
 	"pornboss/internal/common/logging"
 	"pornboss/internal/util"
 )
+
+var javImageDownloadLocks sync.Map // map[string]*sync.Mutex
 
 const (
 	javImageLargeThresholdBytes  int64 = 10 * 1024 * 1024
@@ -126,14 +129,30 @@ func normalizeDownloadURLs(urls []string) []string {
 			if part == "" {
 				continue
 			}
-			if _, ok := seen[part]; ok {
+			key := downloadURLDedupeKey(part)
+			if key == "" {
 				continue
 			}
-			seen[part] = struct{}{}
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
 			out = append(out, part)
 		}
 	}
 	return out
+}
+
+func downloadURLDedupeKey(raw string) string {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Host == "" {
+		return strings.ToLower(strings.TrimSpace(strings.Split(raw, "?")[0]))
+	}
+	path := parsed.Path
+	if path == "" {
+		path = "/"
+	}
+	return strings.ToLower(parsed.Scheme + "://" + parsed.Host + path)
 }
 
 func validateDownloadImageURL(raw string) (*url.URL, error) {
@@ -157,6 +176,12 @@ func validateDownloadImageURL(raw string) (*url.URL, error) {
 func saveJavImageFromURL(ctx context.Context, dir string, parsed *url.URL, allowLarge bool, referer string) (string, int64, error) {
 	if parsed == nil {
 		return "", 0, errors.New("invalid url")
+	}
+
+	unlock := lockJavImageDownload(dir, parsed.String())
+	defer unlock()
+	if name, size, ok := existingJavImageFile(dir, parsed); ok {
+		return name, size, nil
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
@@ -340,6 +365,26 @@ func guessJavImageExt(contentType string) string {
 	default:
 		return ""
 	}
+}
+
+func lockJavImageDownload(dir, rawURL string) func() {
+	key := dir + "\x00" + rawURL
+	v, _ := javImageDownloadLocks.LoadOrStore(key, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+func existingJavImageFile(dir string, parsed *url.URL) (string, int64, bool) {
+	name := filenameFromImageURL(parsed, "")
+	if name == "" {
+		return "", 0, false
+	}
+	info, err := os.Stat(filepath.Join(dir, name))
+	if err != nil || info.Size() <= 0 {
+		return "", 0, false
+	}
+	return name, info.Size(), true
 }
 
 func uniqueJavImageFileName(dir, name string) string {

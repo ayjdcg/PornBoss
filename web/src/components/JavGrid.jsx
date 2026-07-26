@@ -715,6 +715,7 @@ function JavCard({
   const canOpen = openableVideos.length > 0
   const code = item?.code?.trim()
   const canViewRelatedImages = Boolean(code)
+  const missavHref = code ? `https://missav.ws/${code.toLowerCase()}` : ''
   const encodedCode = code ? encodeURIComponent(code) : ''
   const externalLinks = encodedCode
     ? [
@@ -739,7 +740,7 @@ function JavCard({
         {
           key: 'missav',
           name: 'MissAV',
-          href: `https://missav.ws/ja/${encodedCode}`,
+          href: missavHref,
           icon: '/ico/missav.ico',
         },
         {
@@ -1013,6 +1014,18 @@ function JavCard({
             ) : null}
             <button
               type="button"
+              onClick={handleOpenMarkers}
+              disabled={!canOpen}
+              title={zh('时间点标记', 'Timeline markers')}
+              aria-label={zh('时间点标记', 'Timeline markers')}
+              className={`flex h-8 w-8 items-center justify-center rounded-full text-white shadow-lg shadow-black/60 ${
+                canOpen ? 'bg-amber-600/90 hover:bg-amber-500' : 'cursor-not-allowed bg-black/30'
+              }`}
+            >
+              <FlagOutlinedIcon className="h-5 w-5 text-white" fontSize="inherit" />
+            </button>
+            <button
+              type="button"
               onClick={handleOpenScreenshots}
               disabled={!canOpen}
               title={zh('查看截图', 'View screenshots')}
@@ -1170,6 +1183,22 @@ function JavCard({
               {zh(`共 ${item.videos.length} 个视频`, `${item.videos.length} video files`)}
             </span>
           )}
+          {missavHref ? (
+            <Tooltip title={zh('在 MissAV 观看', 'Watch on MissAV')} arrow>
+              <IconButton
+                size="small"
+                component="a"
+                href={missavHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={zh('在 MissAV 观看', 'Watch on MissAV')}
+                className="h-6 w-6"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <img src="/ico/missav.ico" alt="MissAV" className="h-4 w-4" loading="lazy" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
           {externalLinks.length > 0 && (
             <div className="relative flex items-center">
               <IconButton

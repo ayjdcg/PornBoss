@@ -59,8 +59,9 @@ func searchJav(c *gin.Context) {
 
 	hasVideo := strings.TrimSpace(c.Query("has_video"))
 	deleted := strings.TrimSpace(c.Query("deleted"))
+	isPhoto := strings.TrimSpace(c.Query("is_photo"))
 
-	items, total, err := dbpkg.SearchJav(c.Request.Context(), idolIDs, tagIDs, search, sort, limit, offset, seed, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted)
+	items, total, err := dbpkg.SearchJav(c.Request.Context(), idolIDs, tagIDs, search, sort, limit, offset, seed, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted, isPhoto)
 	if err != nil {
 		logging.Error("SearchJav: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})

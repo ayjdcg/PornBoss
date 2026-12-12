@@ -44,7 +44,7 @@ type JavMetadataScanItem struct {
 }
 
 // SearchJav lists Jav metadata filtered by idol IDs/tag IDs/search with pagination and sorting.
-func SearchJav(ctx context.Context, idolIDs []int64, tagIDs []int64, search, sort string, limit, offset int, seed *int64, directoryIDs []int64, collectionID, studioID, seriesID int64, hasVideo, deleted string) ([]models.Jav, int64, error) {
+func SearchJav(ctx context.Context, idolIDs []int64, tagIDs []int64, search, sort string, limit, offset int, seed *int64, directoryIDs []int64, collectionID, studioID, seriesID int64, hasVideo, deleted, isPhoto string) ([]models.Jav, int64, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -57,10 +57,10 @@ func SearchJav(ctx context.Context, idolIDs []int64, tagIDs []int64, search, sor
 	search = strings.TrimSpace(search)
 	sort = strings.ToLower(strings.TrimSpace(sort))
 
-	filtered := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted)
+	filtered := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted, isPhoto)
 
 	// Count on a cloned query to avoid mutating the main one.
-	countBase := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted)
+	countBase := buildJavFilter(ctx, idolIDs, tagIDs, search, directoryIDs, collectionID, studioID, seriesID, hasVideo, deleted, isPhoto)
 	countQuery := countBase.Select("DISTINCT jav.id")
 	var total int64
 	if err := countQuery.Count(&total).Error; err != nil {
@@ -506,9 +506,10 @@ func ReplaceJavUserTags(ctx context.Context, javIDs, tagIDs []int64) error {
 	})
 }
 
-func buildJavFilter(ctx context.Context, idolIDs []int64, tagIDs []int64, search string, directoryIDs []int64, collectionID, studioID, seriesID int64, hasVideo, deleted string) *gorm.DB {
+func buildJavFilter(ctx context.Context, idolIDs []int64, tagIDs []int64, search string, directoryIDs []int64, collectionID, studioID, seriesID int64, hasVideo, deleted, isPhoto string) *gorm.DB {
 	q := common.DB.WithContext(ctx).Model(&models.Jav{})
 	q = applyJavDeletedFilter(q, deleted)
+	q = applyJavIsPhotoFilter(q, isPhoto)
 	visibleTagProviders := visibleJavTagProviders()
 	// Only include JAV entries that have at least one active file location, unless filtered otherwise.
 	validLocation := common.DB.WithContext(ctx).
@@ -577,6 +578,18 @@ func applyJavHasVideoFilter(q *gorm.DB, hasVideo string, validLocation *gorm.DB)
 	default:
 		// Default and "all": show entries with local files and metadata-only entries.
 		return q.Where("(COALESCE(jav.metadata_only, 0) <> 0) OR EXISTS (?)", validLocation)
+	}
+}
+
+func applyJavIsPhotoFilter(q *gorm.DB, isPhoto string) *gorm.DB {
+	switch strings.ToLower(strings.TrimSpace(isPhoto)) {
+	case "yes", "photo", "only", "1", "true":
+		return q.Where("COALESCE(jav.is_photo, 0) <> 0")
+	case "all", "include", "any":
+		return q
+	default:
+		// Default / empty / "no": regular JAV list excludes photo videos.
+		return q.Where("COALESCE(jav.is_photo, 0) = 0")
 	}
 }
 

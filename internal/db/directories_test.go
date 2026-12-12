@@ -56,7 +56,7 @@ func TestUpdateDirectoryPathHidesExistingVideoLocations(t *testing.T) {
 		t.Fatal("existing location should be hidden immediately after directory path changes")
 	}
 
-	items, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, []int64{dir.ID}, true, 0)
+	items, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, []int64{dir.ID}, true)
 	if err != nil {
 		t.Fatalf("list videos after hiding locations: %v", err)
 	}

@@ -68,6 +68,7 @@ export default function JavMetadataEditModal({
   const [createTagError, setCreateTagError] = useState('')
   const [createIdolError, setCreateIdolError] = useState('')
   const [lockEdits, setLockEdits] = useState(true)
+  const [isPhoto, setIsPhoto] = useState(false)
 
   const code = String(item?.code || '').trim()
   const preferredSeries = isEnglish ? item?.series_en : item?.series
@@ -100,6 +101,7 @@ export default function JavMetadataEditModal({
     setNewTagName('')
     setCreateTagError('')
     setLockEdits(true)
+    setIsPhoto(Boolean(item.is_photo))
   }, [item, open, preferredSeries])
 
   useEffect(() => {
@@ -253,6 +255,7 @@ export default function JavMetadataEditModal({
   }, [selectedSeries])
 
   const dirty = useMemo(() => {
+    if (isPhoto !== Boolean(item?.is_photo)) return true
     const tagSet = new Set(selectedTagIds)
     const initialTagSet = new Set(initialTagIds)
     if (tagSet.size !== initialTagSet.size) return true
@@ -272,6 +275,8 @@ export default function JavMetadataEditModal({
     initialIdolIds,
     initialSeriesKey,
     initialTagIds,
+    isPhoto,
+    item?.is_photo,
     selectedIdolIds,
     selectedSeriesKey,
     selectedTagIds,
@@ -341,6 +346,7 @@ export default function JavMetadataEditModal({
       idol_ids: selectedIdolIds.map((id) => Number(id)).filter((id) => id > 0),
       idol_names: customIdolNames.map((name) => String(name).trim()).filter(Boolean),
       lock: lockEdits,
+      is_photo: isPhoto,
     }
     const seriesId = Number(selectedSeries?.id)
     if (Number.isFinite(seriesId) && seriesId > 0) {
@@ -389,6 +395,16 @@ export default function JavMetadataEditModal({
               className="rounded border-gray-300"
             />
             {zh('锁定，防止被抓取覆盖', 'Lock to prevent scrape overwrites')}
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              checked={isPhoto}
+              onChange={(e) => setIsPhoto(e.target.checked)}
+              className="rounded border-gray-300"
+            />
+            {zh('写真视频（在写真视图中显示）', 'Photo video (shown in Photo view)')}
           </label>
 
           <section className="space-y-2">

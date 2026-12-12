@@ -42,24 +42,14 @@ func listVideos(c *gin.Context) {
 		}
 		seed = &parsed
 	}
-	collectionID := int64(0)
-	if collectionParam := strings.TrimSpace(c.Query("collection_id")); collectionParam != "" {
-		parsed, err := strconv.ParseInt(collectionParam, 10, 64)
-		if err != nil || parsed <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid collection_id"})
-			return
-		}
-		collectionID = parsed
-	}
-
-	videos, err := dbpkg.ListVideos(c.Request.Context(), limit, offset, tagFilter, search, sort, seed, directoryIDs, hideJav, collectionID)
+	videos, err := dbpkg.ListVideos(c.Request.Context(), limit, offset, tagFilter, search, sort, seed, directoryIDs, hideJav)
 	if err != nil {
 		logging.Error("list videos error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
 
-	total, err := dbpkg.CountVideos(c.Request.Context(), tagFilter, search, directoryIDs, hideJav, collectionID)
+	total, err := dbpkg.CountVideos(c.Request.Context(), tagFilter, search, directoryIDs, hideJav)
 	if err != nil {
 		logging.Error("count videos error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})

@@ -6,16 +6,33 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"pornboss/internal/common/logging"
 	dbpkg "pornboss/internal/db"
-	"pornboss/internal/models"
 	"pornboss/internal/service"
 	"pornboss/internal/util/dirpicker"
 )
+
+type directorySyncStatus struct {
+	Status      string `json:"status"`
+	Phase       string `json:"phase,omitempty"`
+	Directories int    `json:"directories"`
+	FilesSeen   int    `json:"files_seen"`
+	Inserted    int    `json:"inserted"`
+	Updated     int    `json:"updated"`
+	Removed     int    `json:"removed"`
+	DurationMS  int64  `json:"duration_ms"`
+	Error       string `json:"error,omitempty"`
+}
+
+var directorySyncJob = struct {
+	sync.Mutex
+	state directorySyncStatus
+}{state: directorySyncStatus{Status: "idle"}}
 
 func listDirectories(c *gin.Context) {
 	dirs, err := dbpkg.ListDirectories(c.Request.Context())
@@ -46,16 +63,103 @@ func createDirectory(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	go func(created models.Directory) {
-		ctx := context.Background()
-		if _, err := service.SyncDirectory(ctx, created); err != nil {
-			if errors.Is(err, service.ErrDirectoryScanInProgress) {
-				return
-			}
-			logging.Error("scan after create failed id=%d path=%s err=%v", created.ID, created.Path, err)
-		}
-	}(*dir)
 	c.JSON(http.StatusCreated, dir)
+}
+
+func syncDirectories(c *gin.Context) {
+	directorySyncJob.Lock()
+	if directorySyncJob.state.Status == "running" {
+		directorySyncJob.Unlock()
+		c.JSON(http.StatusConflict, gin.H{"error": "directory sync already in progress"})
+		return
+	}
+	directorySyncJob.state = directorySyncStatus{Status: "running", Phase: "directories"}
+	state := directorySyncJob.state
+	directorySyncJob.Unlock()
+
+	go runDirectorySync()
+	c.JSON(http.StatusAccepted, state)
+}
+
+func getDirectorySyncStatus(c *gin.Context) {
+	directorySyncJob.Lock()
+	state := directorySyncJob.state
+	directorySyncJob.Unlock()
+	c.JSON(http.StatusOK, state)
+}
+
+func setDirectorySyncPhase(phase string) {
+	directorySyncJob.Lock()
+	directorySyncJob.state.Phase = phase
+	directorySyncJob.Unlock()
+}
+
+func updateDirectorySyncProgress(phase string, summary service.Summary) {
+	directorySyncJob.Lock()
+	directorySyncJob.state.Phase = phase
+	directorySyncJob.state.Directories = summary.Directories
+	directorySyncJob.state.FilesSeen = summary.FilesSeen
+	directorySyncJob.state.Inserted = summary.Inserted
+	directorySyncJob.state.Updated = summary.Updated
+	directorySyncJob.state.Removed = summary.Removed
+	directorySyncJob.state.DurationMS = summary.Duration.Milliseconds()
+	directorySyncJob.Unlock()
+}
+
+func failDirectorySync(err error) {
+	logging.Error("manual directory sync failed: %v", err)
+	directorySyncJob.Lock()
+	directorySyncJob.state.Status = "failed"
+	directorySyncJob.state.Error = err.Error()
+	directorySyncJob.Unlock()
+}
+
+func runDirectorySync() {
+	ctx := context.Background()
+	startedAt := time.Now()
+	dirs, err := dbpkg.ListActiveDirectories(ctx)
+	if err != nil {
+		failDirectorySync(err)
+		return
+	}
+	summary, err := service.SyncFilesystemDirectories(ctx, dirs, func(progress service.Summary) {
+		updateDirectorySyncProgress("directories", progress)
+	})
+	if err != nil {
+		failDirectorySync(err)
+		return
+	}
+
+	updateDirectorySyncProgress("jav_links", *summary)
+	if err := service.ScanVideoJavLinks(ctx); err != nil {
+		failDirectorySync(err)
+		return
+	}
+
+	setDirectorySyncPhase("jav_metadata")
+	if err := service.ScanJavMetadata(ctx); err != nil {
+		failDirectorySync(err)
+		return
+	}
+
+	setDirectorySyncPhase("idol_profiles")
+	if err := service.ScanIdolProfiles(ctx); err != nil {
+		failDirectorySync(err)
+		return
+	}
+
+	directorySyncJob.Lock()
+	directorySyncJob.state = directorySyncStatus{
+		Status:      "completed",
+		Phase:       "completed",
+		Directories: summary.Directories,
+		FilesSeen:   summary.FilesSeen,
+		Inserted:    summary.Inserted,
+		Updated:     summary.Updated,
+		Removed:     summary.Removed,
+		DurationMS:  time.Since(startedAt).Milliseconds(),
+	}
+	directorySyncJob.Unlock()
 }
 
 func pickDirectory(c *gin.Context) {
@@ -127,17 +231,5 @@ func updateDirectory(c *gin.Context) {
 		releaseScanReservation()
 		releaseScanReservation = nil
 	}
-	go func(updated models.Directory) {
-		if updated.IsDelete {
-			return
-		}
-		ctx := context.Background()
-		if _, err := service.SyncDirectory(ctx, updated); err != nil {
-			if errors.Is(err, service.ErrDirectoryScanInProgress) {
-				return
-			}
-			logging.Error("scan after update failed id=%d path=%s err=%v", updated.ID, updated.Path, err)
-		}
-	}(*dir)
 	c.JSON(http.StatusOK, dir)
 }

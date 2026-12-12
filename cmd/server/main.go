@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -25,7 +26,6 @@ import (
 	"pornboss/internal/jav"
 	"pornboss/internal/models"
 	"pornboss/internal/server"
-	"pornboss/internal/service"
 	"pornboss/internal/util"
 
 	"pornboss/internal/manager"
@@ -139,9 +139,6 @@ func main() {
 
 	screenshotManager.Start(ctx)
 	coverManager.Start(ctx)
-	service.StartDirectoryScanner(ctx, time.Minute)
-	service.StartJavMetadataScanner(ctx, time.Minute)
-	service.StartIdolProfileScanner(ctx, time.Minute)
 
 	router := server.NewRouter(resolveStaticDir(*staticDir))
 
@@ -172,12 +169,12 @@ func main() {
 			logger.Fatalf("listen on %s: %v", listenAddr, err)
 		}
 		actualPort := listener.Addr().(*net.TCPAddr).Port
-		url := fmt.Sprintf("http://localhost:%d", actualPort)
+		// Prefer 127.0.0.1 over localhost so browsers that resolve localhost to ::1
+		// still hit the IPv4 listener.
+		url := fmt.Sprintf("http://127.0.0.1:%d", actualPort)
 		printReleaseStartupHint(url)
-		if err := util.OpenFile(url); err != nil {
-			logger.Printf("open browser failed: %v", err)
-		}
 		startReleaseKeyboardControls(ctx, stop, url, logger)
+		go openBrowserWhenReady(ctx, url, logger)
 		logger.Printf("server listening on %s", listener.Addr().String())
 		if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 			logger.Fatalf("server error: %v", err)
@@ -282,6 +279,35 @@ func printReleaseStartupHint(url string) {
 	fmt.Println("Press 1 to open a new page. Press 2 or close this window to exit the app.")
 }
 
+func openBrowserWhenReady(ctx context.Context, url string, logger *log.Logger) {
+	client := &http.Client{Timeout: 300 * time.Millisecond}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		resp, err := client.Get(strings.TrimRight(url, "/") + "/healthz")
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			logger.Printf("server readiness check timed out; opening browser anyway")
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	if err := util.OpenFile(url); err != nil {
+		logger.Printf("open browser failed: %v", err)
+	}
+}
+
 func startReleaseKeyboardControls(ctx context.Context, cancel context.CancelFunc, url string, logger *log.Logger) {
 	fd := int(os.Stdin.Fd())
 	restoreTerminal := func() {}
@@ -348,18 +374,30 @@ func resolveStaticDir(staticDir string) string {
 	if staticDir == "" {
 		return ""
 	}
-	if fi, err := os.Stat(staticDir); err == nil && fi.IsDir() {
+	if filepath.IsAbs(staticDir) {
+		if fi, err := os.Stat(staticDir); err == nil && fi.IsDir() {
+			return staticDir
+		}
 		return staticDir
 	}
-	if filepath.IsAbs(staticDir) {
+	// Release builds should always prefer assets next to the executable so a
+	// mismatched process cwd cannot hide the packaged frontend.
+	if buildMode == "release" {
+		if execPath, err := os.Executable(); err == nil {
+			candidate := filepath.Join(filepath.Dir(execPath), staticDir)
+			if fi, err := os.Stat(candidate); err == nil && fi.IsDir() {
+				return candidate
+			}
+		}
+	}
+	if fi, err := os.Stat(staticDir); err == nil && fi.IsDir() {
 		return staticDir
 	}
 	execPath, err := os.Executable()
 	if err != nil {
 		return staticDir
 	}
-	execDir := filepath.Dir(execPath)
-	candidate := filepath.Join(execDir, staticDir)
+	candidate := filepath.Join(filepath.Dir(execPath), staticDir)
 	if fi, err := os.Stat(candidate); err == nil && fi.IsDir() {
 		return candidate
 	}

@@ -18,6 +18,7 @@ export default function DirectoryManager({
   enabledDirectoryIds = [],
   onEnabledDirectoryIdsChange,
   onCreate,
+  onSync,
   onUpdate,
   onDelete,
 }) {
@@ -26,6 +27,9 @@ export default function DirectoryManager({
   const [picking, setPicking] = useState(false)
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncPhase, setSyncPhase] = useState('')
+  const [syncMessage, setSyncMessage] = useState('')
 
   const [editId, setEditId] = useState(null)
   const [editPath, setEditPath] = useState('')
@@ -62,6 +66,9 @@ export default function DirectoryManager({
       setPath('')
       setError('')
       setAdding(false)
+      setSyncing(false)
+      setSyncPhase('')
+      setSyncMessage('')
       setEditId(null)
       setEditPath('')
       setRowErrorId(null)
@@ -174,6 +181,38 @@ export default function DirectoryManager({
     }
   }
 
+  const handleSync = async () => {
+    setError('')
+    setSyncPhase('directories')
+    setSyncMessage('')
+    setSyncing(true)
+    try {
+      const summary = await onSync?.({
+        onProgress: (status) => setSyncPhase(status?.phase || ''),
+      })
+      setSyncMessage(
+        zh(
+          `同步完成：扫描 ${summary?.files_seen ?? 0} 个视频，新增 ${summary?.inserted ?? 0} 个，更新 ${summary?.updated ?? 0} 个，移除 ${summary?.removed ?? 0} 个。`,
+          `Sync complete: ${summary?.files_seen ?? 0} videos scanned, ${summary?.inserted ?? 0} added, ${summary?.updated ?? 0} updated, and ${summary?.removed ?? 0} removed.`
+        )
+      )
+    } catch (err) {
+      setError(err.message || zh('同步失败', 'Sync failed'))
+    } finally {
+      setSyncing(false)
+      setSyncPhase('')
+    }
+  }
+
+  const syncPhaseText =
+    syncPhase === 'jav_links'
+      ? zh('视频已入库，正在关联 JAV…', 'Videos added; linking JAV records...')
+      : syncPhase === 'jav_metadata'
+        ? zh('正在补全 JAV 元数据…', 'Updating JAV metadata...')
+        : syncPhase === 'idol_profiles'
+          ? zh('正在补全女优资料…', 'Updating idol profiles...')
+          : zh('正在扫描视频目录…', 'Scanning video directories...')
+
   return (
     <div className="space-y-3">
       {directories.length > 0 && (
@@ -207,8 +246,8 @@ export default function DirectoryManager({
         {directories.length === 0 && (
           <div className="p-3 text-sm text-gray-500">
             {zh(
-              '还没有添加目录，添加后会自动扫描其中的视频。',
-              'No directories yet. Added folders will be scanned automatically.'
+              '还没有添加目录。添加目录后，请点击“同步全部”扫描其中的视频。',
+              'No directories yet. Add a directory, then click "Sync all" to scan its videos.'
             )}
           </div>
         )}
@@ -228,7 +267,7 @@ export default function DirectoryManager({
                     type="checkbox"
                     checked={enabledSet.has(d.id)}
                     onChange={(e) => setDirectoryEnabled(d.id, e.target.checked)}
-                    disabled={d.is_delete}
+                    disabled={d.is_delete || syncing}
                     className="h-4 w-4 rounded border-gray-300 text-blue-600"
                     aria-label={zh(`启用目录 ${d.path}`, `Enable directory ${d.path}`)}
                   />
@@ -287,7 +326,7 @@ export default function DirectoryManager({
                     <button
                       type="button"
                       onClick={() => startEdit(d)}
-                      disabled={d.is_delete || working}
+                      disabled={d.is_delete || working || syncing}
                       className="rounded border px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50 disabled:opacity-60"
                     >
                       {zh('编辑', 'Edit')}
@@ -295,7 +334,7 @@ export default function DirectoryManager({
                     <button
                       type="button"
                       onClick={() => handleDelete(d)}
-                      disabled={d.is_delete || working}
+                      disabled={d.is_delete || working || syncing}
                       className="rounded border px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-60"
                     >
                       {deletingId === d.id ? zh('删除中…', 'Deleting...') : zh('删除', 'Delete')}
@@ -369,14 +408,26 @@ export default function DirectoryManager({
           </div>
         </form>
       )}
+      {error && !adding && <div className="text-sm text-red-600">{error}</div>}
+      {syncing && <div className="text-sm text-sky-700">{syncPhaseText}</div>}
+      {syncMessage && <div className="text-sm text-emerald-700">{syncMessage}</div>}
       {!adding && (
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={handleSync}
+            disabled={syncing || directories.length === 0}
+            className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white disabled:opacity-60"
+          >
+            {syncing ? zh('同步中…', 'Syncing...') : zh('同步全部', 'Sync all')}
+          </button>
           <button
             type="button"
             onClick={() => {
               setAdding(true)
               setError('')
             }}
+            disabled={syncing}
             className="rounded border px-3 py-1.5 text-sm hover:bg-gray-50"
           >
             {zh('添加目录', 'Add Directory')}

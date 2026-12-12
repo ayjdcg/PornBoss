@@ -24,6 +24,26 @@ func AllVideoLocations(ctx context.Context) ([]models.VideoLocation, error) {
 	return locations, nil
 }
 
+// ListActiveUnlinkedVideoLocationIDs returns locations which may still need filename-based JAV
+// matching. Directory scanning deliberately does not perform these potentially slow network
+// lookups, so callers can run them as a separate background phase.
+func ListActiveUnlinkedVideoLocationIDs(ctx context.Context) ([]int64, error) {
+	var ids []int64
+	if err := common.DB.WithContext(ctx).
+		Table("video_location").
+		Select("video_location.id").
+		Joins("JOIN directory ON directory.id = video_location.directory_id").
+		Where("video_location.jav_id IS NULL").
+		Where("COALESCE(video_location.is_delete, 0) = 0").
+		Where("COALESCE(directory.is_delete, 0) = 0").
+		Where("COALESCE(directory.missing, 0) = 0").
+		Order("video_location.updated_at DESC, video_location.id DESC").
+		Pluck("video_location.id", &ids).Error; err != nil {
+		return nil, fmt.Errorf("list active unlinked video locations: %w", err)
+	}
+	return ids, nil
+}
+
 // VideoLocationsByDirectory returns every known location in a directory, including hidden rows.
 func VideoLocationsByDirectory(ctx context.Context, directoryID int64) ([]models.VideoLocation, error) {
 	if directoryID <= 0 {

@@ -483,9 +483,6 @@ func processVideoLocationJavLink(ctx context.Context, locationID int64) error {
 	if v.JavID != nil {
 		return nil
 	}
-	if v.DurationSec > 0 && v.DurationSec < 3600 {
-		return nil
-	}
 
 	filename := filepath.Base(filepath.FromSlash(v.Filename))
 	possibleCodes := util.ExtractCodeFromName(filename)

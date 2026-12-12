@@ -51,6 +51,7 @@ export default function GlobalSettingsModal({
   enabledDirectoryIds,
   onEnabledDirectoryIdsChange,
   onCreateDirectory,
+  onSyncDirectories,
   onUpdateDirectory,
   onDeleteDirectory,
   proxyHost,
@@ -131,7 +132,9 @@ export default function GlobalSettingsModal({
       setJavMetadataLanguageError('')
       setDefaultPlayerInput(defaultPlayer === 'system' ? 'system' : 'mpv')
       setDefaultPlayerError('')
-      setInitialViewModeInput(initialViewMode === 'jav' ? 'jav' : 'video')
+      setInitialViewModeInput(
+        initialViewMode === 'jav' ? 'jav' : initialViewMode === 'photo' ? 'photo' : 'video'
+      )
       setInitialViewModeError('')
       setPlayerTab('basic')
       setPlayerBasicError('')
@@ -230,7 +233,8 @@ export default function GlobalSettingsModal({
   }
 
   const handleSaveInitialViewMode = async () => {
-    const next = initialViewModeInput === 'jav' ? 'jav' : 'video'
+    const next =
+      initialViewModeInput === 'jav' ? 'jav' : initialViewModeInput === 'photo' ? 'photo' : 'video'
     setInitialViewModeError('')
     setSavingInitialViewMode(true)
     try {
@@ -245,7 +249,8 @@ export default function GlobalSettingsModal({
   const renderBasicPanel = () => {
     const currentDefaultPlayer = defaultPlayer === 'system' ? 'system' : 'mpv'
     const defaultPlayerUnchanged = defaultPlayerInput === currentDefaultPlayer
-    const currentInitialViewMode = initialViewMode === 'jav' ? 'jav' : 'video'
+    const currentInitialViewMode =
+      initialViewMode === 'jav' ? 'jav' : initialViewMode === 'photo' ? 'photo' : 'video'
     const initialViewModeUnchanged = initialViewModeInput === currentInitialViewMode
 
     return (
@@ -307,13 +312,17 @@ export default function GlobalSettingsModal({
                 <select
                   value={initialViewModeInput}
                   onChange={(event) => {
-                    setInitialViewModeInput(event.target.value === 'jav' ? 'jav' : 'video')
+                    const value = event.target.value
+                    setInitialViewModeInput(
+                      value === 'jav' ? 'jav' : value === 'photo' ? 'photo' : 'video'
+                    )
                     setInitialViewModeError('')
                   }}
                   className="w-auto appearance-none rounded-xl border border-zinc-200 bg-white py-1.5 pl-3 pr-7 text-sm text-zinc-800 outline-none focus:border-zinc-200 focus:outline-none focus:ring-0 focus-visible:outline-none"
                 >
                   <option value="video">{zh('视频模式', 'Video Mode')}</option>
                   <option value="jav">{zh('JAV模式', 'JAV Mode')}</option>
+                  <option value="photo">{zh('写真模式', 'Photo Mode')}</option>
                 </select>
                 <span
                   aria-hidden="true"
@@ -909,6 +918,7 @@ export default function GlobalSettingsModal({
           enabledDirectoryIds={enabledDirectoryIds}
           onEnabledDirectoryIdsChange={onEnabledDirectoryIdsChange}
           onCreate={onCreateDirectory}
+          onSync={onSyncDirectories}
           onUpdate={onUpdateDirectory}
           onDelete={onDeleteDirectory}
         />

@@ -21,7 +21,5 @@ type Video struct {
 	Jav          *Jav            `json:"jav,omitempty" gorm:"-"`
 	DirectoryRef Directory       `json:"directory,omitempty" gorm:"-"`
 	Locations    []VideoLocation `json:"locations,omitempty" gorm:"foreignKey:VideoID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE"`
-	Hidden       bool            `json:"hidden" gorm:"-"`
-	// Collections lists user playlists containing this video (filled by list/search APIs, not persisted on video row).
-	Collections []CollectionBrief `json:"collections,omitempty" gorm:"-"`
+	Hidden bool `json:"hidden" gorm:"-"`
 }

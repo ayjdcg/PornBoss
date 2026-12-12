@@ -19,10 +19,10 @@ import {
   patchJavMetadata,
   resolveJavIdols,
   createCollection,
+  updateCollection,
+  deleteCollection,
   addJavsToCollection,
   removeJavsFromCollection,
-  addVideosToCollection,
-  removeVideosFromCollection,
   analyzeCollection,
   deleteJavMetadata,
 } from '@/api'
@@ -52,10 +52,10 @@ import JavRelatedImagesModal from '@/components/JavRelatedImagesModal'
 import VideoMarkersModal from '@/components/VideoMarkersModal'
 import VideoTagModal from '@/components/VideoTagModal'
 import VideoView from '@/components/VideoView'
-import { isUserJavTag, normalizeIdolSort, normalizeJavSort } from '@/constants/jav'
+import { normalizeIdolSort, normalizeJavSort } from '@/constants/jav'
 import { normalizeVideoSort } from '@/constants/video'
 import { isChineseLocale, zh } from '@/utils/i18n'
-import { directoryQueryIds, selectedVideoContentIds, useStore, videoSelectionKey } from '@/store'
+import { directoryQueryIds, useStore, videoSelectionKey } from '@/store'
 
 const JAV_STUDIO_PAGE_SIZE = 24
 const HISTORY_INDEX_KEY = '__pornbossHistoryIndex'
@@ -67,12 +67,14 @@ const normalizeDefaultPlayer = (value) =>
     ? 'system'
     : 'mpv'
 
-const normalizeInitialViewMode = (value) =>
-  String(value || '')
+const normalizeInitialViewMode = (value) => {
+  const mode = String(value || '')
     .trim()
-    .toLowerCase() === 'jav'
-    ? 'jav'
-    : 'video'
+    .toLowerCase()
+  if (mode === 'jav') return 'jav'
+  if (mode === 'photo') return 'photo'
+  return 'video'
+}
 
 export default function App() {
   const isPoppingRef = useRef(false)
@@ -192,14 +194,10 @@ export default function App() {
     toggleJavSelected,
     clearJavItemSelection,
     patchJavCollectionMembership,
-    videoTab,
-    videoCollectionId,
-    videoCollectionName,
-    setVideoCollectionId,
-    patchVideoCollectionMembership,
     directories,
     loadDirectories,
     createDirectory,
+    syncDirectories,
     updateDirectory,
     deleteDirectory,
     enabledDirectoryIds,
@@ -238,7 +236,9 @@ export default function App() {
     canGoBack: window.history.length > 1,
     canGoForward: false,
   })
-  const isJavMode = viewMode === 'jav'
+  const isPhotoMode = viewMode === 'photo'
+  const isJavMode = viewMode === 'jav' || isPhotoMode
+  const libraryViewMode = isPhotoMode ? 'photo' : 'jav'
   const isModifiedClick = (e) =>
     e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)
 
@@ -327,8 +327,8 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState('')
   const [collectionPickerOpen, setCollectionPickerOpen] = useState(false)
   const [collectionPickerIds, setCollectionPickerIds] = useState([])
-  const [collectionPickerKind, setCollectionPickerKind] = useState('jav')
   const [createCollectionOpen, setCreateCollectionOpen] = useState(false)
+  const [editingCollection, setEditingCollection] = useState(null)
   const [collectionAnalyzeOpen, setCollectionAnalyzeOpen] = useState(false)
   const [collectionAnalyzeText, setCollectionAnalyzeText] = useState('')
   const [collectionAnalyzeBusy, setCollectionAnalyzeBusy] = useState(false)
@@ -734,38 +734,19 @@ export default function App() {
         seed: seedOverride,
         tagIds: tagIdsOverride,
         tempSort: tempSortOverride,
-        tab: tabOverride,
-        collectionId: collectionIdOverride,
-        collectionName: collectionNameOverride,
       } = options
       const sp = new URLSearchParams()
       sp.set('view', 'video')
-      const tab = tabOverride ?? videoTab
-      if (tab === 'collection') {
-        sp.set('tab', 'collection')
-      }
       const searchVal = (searchOverride ?? searchTerm).trim()
       if (searchVal) {
         sp.set('search', searchVal)
-      }
-      const hasCollectionIdOverride = Object.prototype.hasOwnProperty.call(options, 'collectionId')
-      const collectionId = hasCollectionIdOverride ? collectionIdOverride : videoCollectionId
-      const videoGridLike = tab === 'list' || tab === 'collection'
-      if (videoGridLike && collectionId) {
-        sp.set('collection_id', String(collectionId))
-        const collectionName =
-          collectionNameOverride ??
-          (hasCollectionIdOverride ? '' : String(videoCollectionName || '').trim())
-        if (collectionName) {
-          sp.set('collection_name', collectionName)
-        }
       }
       const hasTempSortOverride = Object.prototype.hasOwnProperty.call(options, 'tempSort')
       const tempSortVal = hasTempSortOverride
         ? normalizeVideoSort(tempSortOverride, '')
         : videoTempSort
       const tagIds = tagIdsOverride ?? selectedTagIds
-      if (tab === 'list' && tagIds.length > 0) {
+      if (tagIds.length > 0) {
         sp.set('tag_ids', [...tagIds].sort((a, b) => a - b).join(','))
       }
       const randomFlag = randomOverride ?? randomMode
@@ -787,17 +768,7 @@ export default function App() {
       const query = sp.toString()
       return `${window.location.pathname}${query ? `?${query}` : ''}`
     },
-    [
-      page,
-      randomMode,
-      randomSeed,
-      searchTerm,
-      selectedTagIds,
-      videoCollectionId,
-      videoCollectionName,
-      videoTab,
-      videoTempSort,
-    ]
+    [page, randomMode, randomSeed, searchTerm, selectedTagIds, videoTempSort]
   )
 
   const buildJavUrl = useCallback(
@@ -820,9 +791,15 @@ export default function App() {
         hasVideo: hasVideoOverride,
       } = options
       const sp = new URLSearchParams()
-      sp.set('view', 'jav')
+      sp.set('view', viewMode === 'photo' ? 'photo' : 'jav')
       const tab = tabOverride ?? javTab
-      if (tab === 'idol' || tab === 'studio' || tab === 'series' || tab === 'collection' || tab === 'import') {
+      if (
+        tab === 'idol' ||
+        tab === 'studio' ||
+        tab === 'series' ||
+        tab === 'collection' ||
+        tab === 'import'
+      ) {
         sp.set('tab', tab)
       }
       const searchVal = (searchOverride ?? javSearchTerm).trim()
@@ -922,6 +899,7 @@ export default function App() {
       javHasVideo,
       javRandomMode,
       javRandomSeed,
+      viewMode,
     ]
   )
 
@@ -933,8 +911,9 @@ export default function App() {
           .filter((value) => Number.isFinite(value) && value > 0)
       )
     )
+    const nextView = useStore.getState().viewMode === 'photo' ? 'photo' : 'jav'
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: nextView,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -965,10 +944,10 @@ export default function App() {
         const idSet = new Set(ids)
         return (storeTags || []).filter((t) => idSet.has(t.id)).map((t) => t.name)
       }
-      if (parsed.view === 'jav') {
+      if (parsed.view === 'jav' || parsed.view === 'photo') {
         const { jav } = parsed
         useStore.setState({
-          viewMode: 'jav',
+          viewMode: parsed.view === 'photo' ? 'photo' : 'jav',
           videoTempSort: '',
           javTab: jav.tab,
           javRandomMode: jav.tab === 'list' ? jav.random : false,
@@ -980,8 +959,7 @@ export default function App() {
           javStudioName: jav.tab === 'list' && jav.studioId ? jav.studioName : '',
           javSeriesId: jav.tab === 'list' ? jav.seriesId : null,
           javSeriesName: jav.tab === 'list' && jav.seriesId ? jav.seriesName : '',
-          javCollectionId:
-            jav.tab === 'list' || jav.tab === 'collection' ? jav.collectionId : null,
+          javCollectionId: jav.tab === 'list' || jav.tab === 'collection' ? jav.collectionId : null,
           javCollectionName:
             (jav.tab === 'list' || jav.tab === 'collection') && jav.collectionId
               ? jav.collectionName
@@ -1009,13 +987,6 @@ export default function App() {
       useStore.setState({
         viewMode: 'video',
         javTempSort: '',
-        videoTab: video.tab === 'collection' ? 'collection' : 'list',
-        videoCollectionId:
-          video.tab === 'list' || video.tab === 'collection' ? video.collectionId : null,
-        videoCollectionName:
-          (video.tab === 'list' || video.tab === 'collection') && video.collectionId
-            ? video.collectionName
-            : '',
         videoTempSort: video.random ? '' : video.tempSort,
         randomMode: video.random,
         randomSeed: video.random ? video.seed : null,
@@ -1025,15 +996,11 @@ export default function App() {
         selectedVideoMeta: {},
       })
       setSearchInput(video.search)
-      if (video.tab === 'list') {
-        const names = mapTagIdsToNamesFromStore(video.tagIds)
-        if (names.length || video.tagIds.length === 0) {
-          useStore.getState().setSelectedTags(names, { resetPage: false, preserveTempSort: true })
-        } else {
-          pendingVideoTagIdsRef.current = video.tagIds
-        }
+      const names = mapTagIdsToNamesFromStore(video.tagIds)
+      if (names.length || video.tagIds.length === 0) {
+        useStore.getState().setSelectedTags(names, { resetPage: false, preserveTempSort: true })
       } else {
-        useStore.getState().setSelectedTags([], { resetPage: false, preserveTempSort: true })
+        pendingVideoTagIdsRef.current = video.tagIds
       }
       if (video.random) {
         useStore.getState().loadRandom(video.seed ?? undefined)
@@ -1048,8 +1015,8 @@ export default function App() {
     ensureBrowserHistoryState()
     const apply = (fromPopstate = false) => {
       const parsed = parseUrlState(window.location.search, { defaultView: initialViewMode })
-      if (parsed.view === 'jav') {
-        useStore.setState({ viewMode: 'jav' })
+      if (parsed.view === 'jav' || parsed.view === 'photo') {
+        useStore.setState({ viewMode: parsed.view })
       } else {
         useStore.setState({ viewMode: 'video' })
       }
@@ -1099,19 +1066,12 @@ export default function App() {
 
   useEffect(() => {
     if (hydrated && configLoaded && !isJavMode) {
-      if (videoTab === 'collection' && !videoCollectionId) {
-        loadCollections()
-      } else {
-        loadVideos()
-      }
+      loadVideos()
     }
   }, [
     configLoaded,
     hydrated,
     isJavMode,
-    videoTab,
-    videoCollectionId,
-    loadCollections,
     loadVideos,
     page,
     pageSize,
@@ -1144,6 +1104,7 @@ export default function App() {
   }, [
     hydrated,
     isJavMode,
+    viewMode,
     javTab,
     javCollectionId,
     javPage,
@@ -1234,9 +1195,6 @@ export default function App() {
           page,
           searchTerm,
           videoTempSort,
-          videoTab,
-          videoCollectionId,
-          videoCollectionName,
           selectedTags,
           randomMode,
           randomSeed,
@@ -1285,9 +1243,6 @@ export default function App() {
       randomSeed,
       searchTerm,
       selectedTags,
-      videoTab,
-      videoCollectionId,
-      videoCollectionName,
       videoTempSort,
       tagsByName,
       viewMode,
@@ -1392,10 +1347,6 @@ export default function App() {
     () => Array.from(javIdolOptionMap.values()),
     [javIdolOptionMap]
   )
-  const javUserTagOptions = useMemo(
-    () => (javTagOptions || []).filter((tag) => isUserJavTag(tag)),
-    [javTagOptions]
-  )
   const showJavFilterRandomButton =
     isJavMode &&
     javTab === 'list' &&
@@ -1441,13 +1392,11 @@ export default function App() {
     search: searchInput,
     page: 1,
     random: false,
-    tab: videoTab === 'collection' && !videoCollectionId ? 'collection' : 'list',
-    tagIds: videoTab === 'list' ? selectedTagIds : [],
+    tagIds: selectedTagIds,
     tempSort: '',
   })
   const randomHref = buildVideoUrl({ random: true, page: 1, tagIds: [], search: '' })
-  const javSearchTab =
-    javTab === 'collection' && !javCollectionId ? 'list' : javTab
+  const javSearchTab = javTab === 'collection' && !javCollectionId ? 'list' : javTab
   const javSearchHref = buildJavUrl({
     search: javSearchInput,
     page: 1,
@@ -1464,14 +1413,12 @@ export default function App() {
     const rows = Array.isArray(javCollections) ? javCollections : []
     const q = (javSearchTerm || '').trim().toLowerCase()
     if (!q) return rows
-    return rows.filter((row) => String(row?.name || '').toLowerCase().includes(q))
+    return rows.filter((row) =>
+      String(row?.name || '')
+        .toLowerCase()
+        .includes(q)
+    )
   }, [javCollections, javSearchTerm])
-  const filteredVideoCollections = useMemo(() => {
-    const rows = Array.isArray(javCollections) ? javCollections : []
-    const q = (searchTerm || '').trim().toLowerCase()
-    if (!q) return rows
-    return rows.filter((row) => String(row?.name || '').toLowerCase().includes(q))
-  }, [javCollections, searchTerm])
   const javRandomHref = buildJavUrl({
     random: true,
     page: 1,
@@ -1484,8 +1431,9 @@ export default function App() {
   })
   const handleJavRandomClick = useCallback(() => {
     const nextSeed = generateRandomSeed()
+    const nextView = useStore.getState().viewMode === 'photo' ? 'photo' : 'jav'
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: nextView,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -1507,8 +1455,9 @@ export default function App() {
 
   const handleJavFilterRandomClick = useCallback(() => {
     const nextSeed = generateRandomSeed()
+    const nextView = useStore.getState().viewMode === 'photo' ? 'photo' : 'jav'
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: nextView,
       videoTempSort: '',
       javTab: 'list',
       idolPage: 1,
@@ -1591,19 +1540,16 @@ export default function App() {
       return parts.length ? parts.join(isChineseLocale() ? '；' : '; ') : ''
     }
     const parts = []
-    if (videoTab === 'list') {
-      const tagsLabel = formatList(selectedTags)
-      if (tagsLabel) parts.push(zh(`标签: ${tagsLabel}`, `Tags: ${tagsLabel}`))
-    }
+    const tagsLabel = formatList(selectedTags)
+    if (tagsLabel) parts.push(zh(`标签: ${tagsLabel}`, `Tags: ${tagsLabel}`))
     const searchLabel = (searchTerm || '').trim()
     if (searchLabel) parts.push(zh(`搜索: ${searchLabel}`, `Search: ${searchLabel}`))
-    if (videoTab === 'list' && randomMode && parts.length === 0) {
+    if (randomMode && parts.length === 0) {
       parts.push(zh('随机', 'Random'))
     }
     return parts.length ? parts.join(isChineseLocale() ? '；' : '; ') : ''
   }, [
     isJavMode,
-    videoTab,
     javTab,
     javIdolIds,
     javIdolOptionMap,
@@ -1655,7 +1601,7 @@ export default function App() {
     const nextSearch = (searchInput || '').trim()
     useStore.setState({
       viewMode: 'video',
-      selectedTags: videoTab === 'list' ? [] : selectedTags,
+      selectedTags: [],
       searchTerm: nextSearch,
       videoTempSort: '',
       page: 1,
@@ -1669,7 +1615,7 @@ export default function App() {
   const submitJavSearch = (e) => {
     e?.preventDefault()
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: libraryViewMode,
       videoTempSort: '',
       javTempSort: '',
       javRandomMode: false,
@@ -1902,6 +1848,15 @@ export default function App() {
       })
       useStore.setState((state) => {
         if (!Array.isArray(state.javItems)) return {}
+        const wantPhoto = state.viewMode === 'photo'
+        const nextPhoto = Boolean(updated?.is_photo)
+        if (wantPhoto !== nextPhoto) {
+          const next = state.javItems.filter((row) => row.id !== javId)
+          return {
+            javItems: next,
+            javTotal: Math.max(0, (state.javTotal || 0) - 1),
+          }
+        }
         const next = state.javItems.map((row) => (row.id === javId ? { ...row, ...updated } : row))
         return { javItems: next }
       })
@@ -1932,7 +1887,6 @@ export default function App() {
       return Array.from(set)
     })
   }
-
 
   const handleSelectionTagsClose = () => {
     setSelectionTagsOpen(false)
@@ -2004,23 +1958,18 @@ export default function App() {
   }
 
   const openCollectionPicker = useCallback(
-    (ids, kind = isJavMode ? 'jav' : 'video') => {
+    (ids) => {
       const clean = Array.from(
-        new Set(
-          (ids || [])
-            .map((id) => Number(id))
-            .filter((id) => Number.isFinite(id) && id > 0)
-        )
+        new Set((ids || []).map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0))
       )
       if (!clean.length) return
-      setCollectionPickerKind(kind)
       setCollectionPickerIds(clean)
       setCollectionPickerOpen(true)
       if (!javCollections.length) {
         loadCollections()
       }
     },
-    [isJavMode, javCollections.length, loadCollections]
+    [javCollections.length, loadCollections]
   )
 
   const handleOpenCollection = useCallback(
@@ -2058,16 +2007,70 @@ export default function App() {
   }, [setJavCollectionId])
 
   const handleOpenCreateCollection = useCallback(() => {
+    setEditingCollection(null)
+    setCreateCollectionOpen(true)
+  }, [])
+
+  const handleOpenEditCollection = useCallback((row) => {
+    const id = Number(row?.id)
+    if (!Number.isFinite(id) || id <= 0) return
+    setEditingCollection({
+      id,
+      name: String(row?.name || ''),
+      description: String(row?.description || ''),
+    })
     setCreateCollectionOpen(true)
   }, [])
 
   const handleSubmitCreateCollection = useCallback(
-    async ({ name, description }) => {
+    async ({ id, name, description }) => {
+      const collectionId = Number(id)
+      if (Number.isFinite(collectionId) && collectionId > 0) {
+        const updated = await updateCollection(collectionId, { name, description })
+        await loadCollections({ silent: true })
+        if (Number(javCollectionId) === collectionId) {
+          setJavCollectionId(collectionId, updated?.name || name)
+        }
+        showToast(zh('合集已更新', 'Collection updated'))
+        return
+      }
       await createCollection({ name, description })
       await loadCollections({ silent: true })
       showToast(zh('合集已创建', 'Collection created'))
     },
-    [loadCollections, showToast]
+    [javCollectionId, loadCollections, setJavCollectionId, showToast]
+  )
+
+  const handleDeleteCollection = useCallback(
+    async (row) => {
+      const id = Number(row?.id)
+      if (!Number.isFinite(id) || id <= 0) return
+      const name = String(row?.name || '').trim()
+      const ok = window.confirm(
+        zh(
+          `确定删除合集${name ? `「${name}」` : ''}？作品本身不会被删除，仅移除合集及其中归属关系。`,
+          `Delete collection${name ? ` "${name}"` : ''}? Works are kept; only the collection and memberships are removed.`
+        )
+      )
+      if (!ok) return
+      try {
+        await deleteCollection(id)
+        if (Number(javCollectionId) === id) {
+          setJavCollectionId(null)
+          useStore.setState({
+            javTab: 'collection',
+            javPage: 1,
+            javSelectMode: false,
+            javSelectedIds: [],
+          })
+        }
+        await loadCollections({ silent: true })
+        showToast(zh('合集已删除', 'Collection deleted'))
+      } catch (e) {
+        showToast(e.message || zh('删除失败', 'Delete failed'))
+      }
+    },
+    [javCollectionId, loadCollections, setJavCollectionId, showToast]
   )
 
   const handlePickCollection = useCallback(
@@ -2079,41 +2082,6 @@ export default function App() {
       const targetSet = new Set(
         collectionPickerIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
       )
-      if (collectionPickerKind === 'video') {
-        const rows = (videos || []).filter((row) => targetSet.has(Number(row?.id)))
-        const allIn =
-          rows.length > 0 &&
-          rows.every((row) =>
-            (Array.isArray(row?.collections) ? row.collections : []).some(
-              (col) => Number(col?.id) === collectionId
-            )
-          )
-        try {
-          if (allIn) {
-            await removeVideosFromCollection(collectionId, collectionPickerIds)
-            patchVideoCollectionMembership({
-              videoIds: collectionPickerIds,
-              collection,
-              add: false,
-            })
-            showToast(zh('已从合集移除', 'Removed from collection'))
-          } else {
-            await addVideosToCollection(collectionId, collectionPickerIds)
-            patchVideoCollectionMembership({
-              videoIds: collectionPickerIds,
-              collection,
-              add: true,
-            })
-            showToast(zh('已加入合集', 'Added to collection'))
-          }
-          setCollectionPickerOpen(false)
-          clearSelection()
-          loadCollections({ silent: true })
-        } catch (e) {
-          showToast(e.message || zh('操作失败', 'Operation failed'))
-        }
-        return
-      }
       const rows = (javItems || []).filter((row) => targetSet.has(Number(row?.id)))
       const allIn =
         rows.length > 0 &&
@@ -2149,15 +2117,11 @@ export default function App() {
     },
     [
       clearJavItemSelection,
-      clearSelection,
       collectionPickerIds,
-      collectionPickerKind,
       javItems,
       loadCollections,
       patchJavCollectionMembership,
-      patchVideoCollectionMembership,
       showToast,
-      videos,
     ]
   )
 
@@ -2208,79 +2172,10 @@ export default function App() {
     (item) => {
       const id = Number(item?.id)
       if (!Number.isFinite(id) || id <= 0) return
-      openCollectionPicker([id], 'jav')
+      openCollectionPicker([id])
     },
     [openCollectionPicker]
   )
-
-  const handleAddSingleVideoToCollection = useCallback(
-    (video) => {
-      const id = Number(video?.id)
-      if (!Number.isFinite(id) || id <= 0) return
-      openCollectionPicker([id], 'video')
-    },
-    [openCollectionPicker]
-  )
-
-  const handleOpenVideoCollection = useCallback(
-    (row) => {
-      const id = Number(row?.id)
-      if (!Number.isFinite(id) || id <= 0) return
-      setVideoCollectionId(id, row?.name || '')
-      useStore.setState({
-        videoTab: 'collection',
-        selectedTags: [],
-        searchTerm: '',
-        page: 1,
-        randomMode: false,
-        randomSeed: null,
-        selectedVideoIds: new Set(),
-        selectedVideoMeta: {},
-      })
-      setSearchInput('')
-    },
-    [setSearchInput, setVideoCollectionId]
-  )
-
-  const handleBackToVideoCollectionList = useCallback(() => {
-    setVideoCollectionId(null)
-    useStore.setState({
-      videoTab: 'collection',
-      page: 1,
-      selectedVideoIds: new Set(),
-      selectedVideoMeta: {},
-    })
-  }, [setVideoCollectionId])
-
-  const handleRemoveFromCurrentVideoCollection = useCallback(async () => {
-    if (!videoCollectionId) return
-    const ids = selectedVideoContentIds(useStore.getState())
-    if (!ids.length) return
-    try {
-      await removeVideosFromCollection(videoCollectionId, ids)
-      patchVideoCollectionMembership({
-        videoIds: ids,
-        collection: { id: videoCollectionId, name: videoCollectionName },
-        add: false,
-      })
-      clearSelection()
-      loadCollections({ silent: true })
-      showToast(zh('已从合集移除', 'Removed from collection'))
-    } catch (e) {
-      showToast(e.message || zh('移除失败', 'Failed to remove'))
-    }
-  }, [
-    clearSelection,
-    loadCollections,
-    patchVideoCollectionMembership,
-    showToast,
-    videoCollectionId,
-    videoCollectionName,
-  ])
-
-  const handleOpenVideoCollectionPicker = useCallback(() => {
-    openCollectionPicker(selectedVideoContentIds(useStore.getState()), 'video')
-  }, [openCollectionPicker])
 
   const handleHomeClick = () => {
     setTagModalOpen(false)
@@ -2290,7 +2185,7 @@ export default function App() {
     setCollectionPickerOpen(false)
     if (isJavMode) {
       useStore.setState({
-        viewMode: 'jav',
+        viewMode: libraryViewMode,
         javTab: 'list',
         videoTempSort: '',
         javTempSort: '',
@@ -2318,9 +2213,6 @@ export default function App() {
     } else {
       useStore.setState({
         viewMode: 'video',
-        videoTab: 'list',
-        videoCollectionId: null,
-        videoCollectionName: '',
         videoTempSort: '',
         randomMode: false,
         randomSeed: null,
@@ -2347,6 +2239,21 @@ export default function App() {
         : 'list'
     useStore.setState({ viewMode: 'jav', videoTempSort: '', javTab: targetTab, javTempSort: '' })
     forceReloadJavByTab(targetTab)
+  }
+
+  const handleSwitchToPhoto = () => {
+    useStore.setState({
+      viewMode: 'photo',
+      videoTempSort: '',
+      javTab: 'list',
+      javTempSort: '',
+      javRandomMode: false,
+      javRandomSeed: null,
+      javPage: 1,
+      javSelectMode: false,
+      javSelectedIds: [],
+    })
+    forceReloadJavByTab('list')
   }
 
   const handleSwitchJavTab = (tab) => {
@@ -2402,39 +2309,6 @@ export default function App() {
     forceReloadJavByTab(nextTab)
   }
 
-  const handleSwitchVideoTab = (tab) => {
-    const nextTab = tab === 'collection' ? 'collection' : 'list'
-    const shouldClearSearch = nextTab !== videoTab
-    const updates = {
-      videoTab: nextTab,
-      videoTempSort: '',
-      page: 1,
-      randomMode: false,
-      randomSeed: null,
-      selectedVideoIds: new Set(),
-      selectedVideoMeta: {},
-    }
-    if (nextTab === 'collection' && videoTab !== 'collection') {
-      updates.videoCollectionId = null
-      updates.videoCollectionName = ''
-    }
-    if (nextTab === 'list') {
-      updates.videoCollectionId = null
-      updates.videoCollectionName = ''
-      updates.selectedTags = []
-    }
-    if (shouldClearSearch) {
-      updates.searchTerm = ''
-      setSearchInput('')
-    }
-    useStore.setState(updates)
-    if (nextTab === 'collection' && !videoCollectionId) {
-      loadCollections()
-    } else {
-      forceReloadVideos()
-    }
-  }
-
   const handleViewImportedInCatalog = useCallback(
     (code, metadataOnly = true) => {
       const savedCode = String(code || '').trim()
@@ -2487,11 +2361,13 @@ export default function App() {
   )
 
   const handleToggleMode = () => {
-    if (isJavMode) {
+    if (viewMode === 'video') {
+      handleSwitchToJav()
+    } else if (viewMode === 'jav') {
+      handleSwitchToPhoto()
+    } else {
       setViewMode('video')
       forceReloadVideos()
-    } else {
-      handleSwitchToJav()
     }
   }
 
@@ -2499,7 +2375,7 @@ export default function App() {
     const id = Number(idol?.id)
     if (!Number.isFinite(id) || id <= 0) return
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: libraryViewMode,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -2522,8 +2398,9 @@ export default function App() {
   const handleJavIdolClick = useCallback((idol) => {
     const id = Number(idol?.id ?? idol)
     if (!Number.isFinite(id) || id <= 0) return
+    const nextView = useStore.getState().viewMode === 'photo' ? 'photo' : 'jav'
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: nextView,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -2547,7 +2424,7 @@ export default function App() {
     const id = Number(studio?.id)
     if (!Number.isFinite(id) || id <= 0) return
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: libraryViewMode,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -2571,7 +2448,7 @@ export default function App() {
     const id = Number(series?.id)
     if (!Number.isFinite(id) || id <= 0) return
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: libraryViewMode,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -2624,8 +2501,9 @@ export default function App() {
     const nextSeriesId = Number(query?.series?.id)
     const hasSeries = Number.isFinite(nextSeriesId) && nextSeriesId > 0
     const nextSeriesName = hasSeries ? String(query?.series?.name || '').trim() : ''
+    const nextView = useStore.getState().viewMode === 'photo' ? 'photo' : 'jav'
     useStore.setState({
-      viewMode: 'jav',
+      viewMode: nextView,
       videoTempSort: '',
       javTab: 'list',
       javTempSort: '',
@@ -2739,6 +2617,7 @@ export default function App() {
         onBrowserBack={handleBrowserBack}
         onBrowserForward={handleBrowserForward}
         isJavMode={isJavMode}
+        isPhotoMode={isPhotoMode}
         onToggleMode={handleToggleMode}
         videoSearchInput={searchInput}
         onVideoSearchInputChange={setSearchInput}
@@ -2765,8 +2644,6 @@ export default function App() {
         isModifiedClick={isModifiedClick}
         javTab={javTab}
         onSwitchJavTab={handleSwitchJavTab}
-        videoTab={videoTab}
-        onSwitchVideoTab={handleSwitchVideoTab}
         filterSummary={filterSummary}
         onOpenJavQueryEditor={() => {
           setJavQueryEditorOpen(true)
@@ -2865,6 +2742,8 @@ export default function App() {
               error={javCollectionsError}
               onOpenCollection={handleOpenCollection}
               onCreateClick={handleOpenCreateCollection}
+              onEditCollection={handleOpenEditCollection}
+              onDeleteCollection={handleDeleteCollection}
               onRefresh={() => loadCollections()}
               buildCollectionUrl={(row) =>
                 buildJavUrl({
@@ -2896,16 +2775,46 @@ export default function App() {
                     {javCollectionName || zh('合集', 'Collection')}
                   </h1>
                 </div>
-                <button
-                  type="button"
-                  disabled={collectionAnalyzeBusy}
-                  onClick={handleAnalyzeCurrentCollection}
-                  className="rounded border border-violet-300 bg-violet-50 px-3 py-1 text-xs font-medium text-violet-900 hover:bg-violet-100 disabled:opacity-50"
-                >
-                  {collectionAnalyzeBusy
-                    ? zh('分析中…', 'Analyzing...')
-                    : zh('AI 分析合集', 'AI analyze collection')}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenEditCollection({
+                        id: javCollectionId,
+                        name: javCollectionName,
+                        description:
+                          (javCollections || []).find(
+                            (row) => Number(row?.id) === Number(javCollectionId)
+                          )?.description || '',
+                      })
+                    }
+                    className="rounded border border-gray-300 bg-white px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    {zh('编辑', 'Edit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDeleteCollection({
+                        id: javCollectionId,
+                        name: javCollectionName,
+                      })
+                    }
+                    className="rounded border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                  >
+                    {zh('删除合集', 'Delete')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={collectionAnalyzeBusy}
+                    onClick={handleAnalyzeCurrentCollection}
+                    className="rounded border border-violet-300 bg-violet-50 px-3 py-1 text-xs font-medium text-violet-900 hover:bg-violet-100 disabled:opacity-50"
+                  >
+                    {collectionAnalyzeBusy
+                      ? zh('分析中…', 'Analyzing...')
+                      : zh('AI 分析合集', 'AI analyze collection')}
+                  </button>
+                </div>
               </div>
               {javNlHint ? (
                 <div className="rounded border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
@@ -3041,84 +2950,6 @@ export default function App() {
             />
           )
         ) : (
-          videoTab === 'collection' && !videoCollectionId ? (
-            <JavCollectionListView
-              items={filteredVideoCollections}
-              loading={javCollectionsLoading}
-              error={javCollectionsError}
-              title={zh('视频合集', 'Video Collections')}
-              contentKind="video"
-              onOpenCollection={handleOpenVideoCollection}
-              onCreateClick={handleOpenCreateCollection}
-              onRefresh={() => loadCollections()}
-              buildCollectionUrl={(row) =>
-                buildVideoUrl({
-                  page: 1,
-                  search: '',
-                  tab: 'collection',
-                  collectionId: row.id,
-                  collectionName: row.name,
-                  tagIds: [],
-                  tempSort: '',
-                })
-              }
-            />
-          ) : videoTab === 'collection' && videoCollectionId ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleBackToVideoCollectionList}
-                    className="rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 hover:bg-gray-50"
-                  >
-                    {zh('← 合集列表', '← Collections')}
-                  </button>
-                  <h1 className="text-lg font-semibold text-gray-900">
-                    {videoCollectionName || zh('合集', 'Collection')}
-                  </h1>
-                </div>
-              </div>
-              <VideoView
-                selectedCount={selectedCount}
-                clearSelection={clearSelection}
-                setSelectionOpsOpen={setSelectionOpsOpen}
-                page={page}
-                lastPage={lastPage}
-                canPrev={canPrev}
-                canNext={canNext}
-                loading={loading}
-                randomMode={randomMode}
-                videoTempSort={videoTempSort}
-                videoGlobalSort={sortOrder}
-                buildVideoUrl={buildVideoUrl}
-                setPage={navigateVideoPage}
-                setVideoTempSort={setVideoTempSort}
-                goToLastPage={() => navigateVideoPage(lastPage)}
-                videos={videos}
-                selectedVideoIds={selectedVideoIds}
-                toggleSelectVideo={toggleSelectVideo}
-                onToggleSelectPage={handleToggleSelectPage}
-                openPlayer={handleOpenPlayer}
-                openAlternatePlayer={handleOpenAlternatePlayer}
-                revealFile={handleRevealVideoFile}
-                alternatePlayerLabel={alternatePlayerLabel}
-                setTagPickerFor={openTagEditor}
-                onOpenScreenshots={handleOpenVideoScreenshots}
-                onOpenMarkers={setMarkersVideo}
-                onTagClick={handleVideoTagClick}
-                waterfallMode={waterfallModes.video}
-                onWaterfallModeChange={(enabled) => setWaterfallMode('video', enabled)}
-                onLoadMore={loadMoreVideos}
-                loadingMore={videoLoadingMore}
-                hasMore={videoWaterfallHasMore}
-                showRemoveFromCollection
-                onOpenAddToCollection={handleOpenVideoCollectionPicker}
-                onAddVideoToCollection={handleAddSingleVideoToCollection}
-                onRemoveFromCurrentCollection={handleRemoveFromCurrentVideoCollection}
-              />
-            </div>
-          ) : (
           <VideoView
             selectedCount={selectedCount}
             clearSelection={clearSelection}
@@ -3152,10 +2983,7 @@ export default function App() {
             onLoadMore={loadMoreVideos}
             loadingMore={videoLoadingMore}
             hasMore={videoWaterfallHasMore}
-            onOpenAddToCollection={handleOpenVideoCollectionPicker}
-            onAddVideoToCollection={handleAddSingleVideoToCollection}
           />
-          )
         )}
       </main>
 
@@ -3422,11 +3250,34 @@ export default function App() {
           await loadDirectories()
           showToast(
             zh(
-              '目录添加成功，首次扫描目录里的视频需要一定时间，请耐心等待，您可手动刷新页面查看扫描进度',
-              'Directory added. The first scan may take some time. You can refresh manually to check progress.'
+              '目录添加成功；点击“同步全部”后才会扫描视频。',
+              'Directory added. Videos will be scanned only after you click "Sync all".'
             )
           )
           return created
+        }}
+        onSyncDirectories={async (options) => {
+          let loadedDirectoryCount = 0
+          const summary = await syncDirectories({
+            ...options,
+            onProgress: (status) => {
+              options?.onProgress?.(status)
+              const directoryCount = Number(status?.directories) || 0
+              if (directoryCount > loadedDirectoryCount) {
+                loadedDirectoryCount = directoryCount
+                void loadDirectories()
+                void loadVideos({ force: true })
+              }
+            },
+          })
+          await loadDirectories()
+          await Promise.all([
+            loadVideos({ force: true }),
+            loadJavs({ force: true }),
+            loadTags({ force: true }),
+            loadJavTags({ force: true }),
+          ])
+          return summary
         }}
         onUpdateDirectory={async (id, payload) => {
           const updated = await updateDirectory(id, payload)
@@ -3520,14 +3371,20 @@ export default function App() {
         collections={javCollections}
         loading={javCollectionsLoading}
         onPick={handlePickCollection}
-        onCreateNew={() => setCreateCollectionOpen(true)}
-        contentKind={collectionPickerKind}
+        onCreateNew={() => {
+          setEditingCollection(null)
+          setCreateCollectionOpen(true)
+        }}
         targetIds={collectionPickerIds}
-        items={collectionPickerKind === 'video' ? videos : javItems}
+        items={javItems}
       />
       <CreateCollectionModal
         open={createCollectionOpen}
-        onClose={() => setCreateCollectionOpen(false)}
+        collection={editingCollection}
+        onClose={() => {
+          setCreateCollectionOpen(false)
+          setEditingCollection(null)
+        }}
         onCreate={handleSubmitCreateCollection}
       />
       {collectionAnalyzeOpen ? (

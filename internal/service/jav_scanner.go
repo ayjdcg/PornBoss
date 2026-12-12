@@ -4,31 +4,12 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"pornboss/internal/common"
 	"pornboss/internal/common/logging"
 	"pornboss/internal/db"
 	"pornboss/internal/jav"
 )
-
-// StartJavMetadataScanner periodically fills missing JAV metadata.
-func StartJavMetadataScanner(ctx context.Context, interval time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			if err := ScanJavMetadata(ctx); err != nil {
-				logging.Error("jav metadata scan failed: %v", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-}
 
 // ScanJavMetadata scans JAV rows with missing title, English title, studio, or series data and queries metadata providers for it.
 func ScanJavMetadata(ctx context.Context) error {

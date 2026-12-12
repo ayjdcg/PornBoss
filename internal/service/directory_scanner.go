@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -167,6 +168,85 @@ func SyncAllDirectories(ctx context.Context, directories []models.Directory) (*S
 	return summary, nil
 }
 
+// SyncFilesystemDirectories scans configured directories without performing any network-backed
+// JAV lookup. Recently changed directories are scanned first, and progress is reported after each
+// directory so newly discovered videos can become visible while the remaining scan continues.
+func SyncFilesystemDirectories(ctx context.Context, directories []models.Directory, onProgress func(Summary)) (*Summary, error) {
+	if common.DB == nil {
+		return nil, errors.New("nil database")
+	}
+	if len(directories) == 0 {
+		return &Summary{}, nil
+	}
+
+	ordered := append([]models.Directory(nil), directories...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].UpdatedAt.Equal(ordered[j].UpdatedAt) {
+			return ordered[i].ID > ordered[j].ID
+		}
+		return ordered[i].UpdatedAt.After(ordered[j].UpdatedAt)
+	})
+
+	startedAt := time.Now()
+	summary := &Summary{}
+	for _, dir := range ordered {
+		if dir.ID == 0 || dir.IsDelete {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		dirSummary, err := syncDirectory(ctx, dir, nil)
+		if err != nil {
+			if errors.Is(err, ErrDirectoryScanInProgress) {
+				continue
+			}
+			if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				continue
+			}
+			return nil, err
+		}
+		summary.FilesSeen += dirSummary.FilesSeen
+		summary.Inserted += dirSummary.Inserted
+		summary.Updated += dirSummary.Updated
+		summary.Removed += dirSummary.Removed
+		summary.Directories += dirSummary.Directories
+		summary.Duration = time.Since(startedAt)
+		if onProgress != nil {
+			onProgress(*summary)
+		}
+	}
+
+	summary.Duration = time.Since(startedAt)
+	return summary, nil
+}
+
+// ScanVideoJavLinks links active, unlinked video locations to JAV records after filesystem
+// discovery has completed. Keeping this separate prevents slow provider requests from blocking
+// directory traversal and video visibility.
+func ScanVideoJavLinks(ctx context.Context) error {
+	locationIDs, err := db.ListActiveUnlinkedVideoLocationIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	batch := newJavLinkBatch(ctx)
+	for _, locationID := range locationIDs {
+		batch.Enqueue(locationID)
+	}
+	finishJavLinkBatch(batch)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := db.ReconcileAllJavMetadataOnly(ctx); err != nil {
+		logging.Error("reconcile jav metadata_only failed: %v", err)
+	}
+	if err := enqueueMissingCovers(ctx); err != nil {
+		return fmt.Errorf("enqueue missing JAV covers: %w", err)
+	}
+	return nil
+}
+
 // ScanDirectories loads every active directory configured in the database and runs the directory
 // reconciliation scanner. The scanner compares filesystem video files against stored video
 // locations, creates or relinks videos, marks missing directories, and hides locations whose files
@@ -186,24 +266,4 @@ func ScanDirectories(ctx context.Context) error {
 		return err
 	}
 	return nil
-}
-
-// StartDirectoryScanner periodically scans configured media directories.
-// It runs ScanDirectories immediately and then on every interval until ctx is done, keeping video
-// rows and video_locations aligned with the files currently present on disk.
-func StartDirectoryScanner(ctx context.Context, interval time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			if err := ScanDirectories(ctx); err != nil {
-				logging.Error("periodic directory scan failed: %v", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
 }

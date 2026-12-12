@@ -7,7 +7,6 @@ import { formatBytes, getVideoDisplayName, parseVideoFingerprint } from '@/utils
 import { zh } from '@/utils/i18n'
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined'
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
-import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined'
 
 export default function VideoCard({
   video,
@@ -21,7 +20,6 @@ export default function VideoCard({
   onOpenScreenshots,
   onOpenMarkers,
   onTagClick,
-  onAddToCollection,
 }) {
   const displayName = getVideoDisplayName(video)
   const durationSec = Number(video?.duration_sec)
@@ -39,16 +37,6 @@ export default function VideoCard({
   const videoPath = video?.path || ''
   const canOpen = Boolean(directoryPath && videoPath)
   const inputId = `check-${video?.location_id || video.id}`
-  const collectionNames = (Array.isArray(video?.collections) ? video.collections : [])
-    .map((col) => String(col?.name || '').trim())
-    .filter(Boolean)
-  const addCollectionTooltip =
-    collectionNames.length > 0
-      ? zh(
-          `加入或管理合集（当前已在：${collectionNames.join('、')}）`,
-          `Add to collection (already in: ${collectionNames.join(', ')})`
-        )
-      : zh('加入合集', 'Add to collection')
 
   const handleOpenFile = async (event) => {
     event.stopPropagation()
@@ -178,22 +166,6 @@ export default function VideoCard({
                 </button>
               ))
             : null}
-          {Array.isArray(video?.collections) && video.collections.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1">
-              {video.collections.slice(0, 3).map((col) => (
-                <span
-                  key={col.id}
-                  title={zh('所属合集', 'In collection')}
-                  className="inline-flex h-4 max-w-[8rem] items-center truncate rounded bg-indigo-100 px-1 text-[10px] font-medium text-indigo-900"
-                >
-                  {col.name}
-                </span>
-              ))}
-              {video.collections.length > 3 ? (
-                <span className="text-[10px] text-gray-500">+{video.collections.length - 3}</span>
-              ) : null}
-            </div>
-          ) : null}
           <Tooltip title={zh('修改标签', 'Edit tags')}>
             <IconButton
               size="small"
@@ -207,21 +179,6 @@ export default function VideoCard({
               <LocalOfferOutlinedIcon fontSize="inherit" />
             </IconButton>
           </Tooltip>
-          {typeof onAddToCollection === 'function' && Number(video?.id) > 0 ? (
-            <Tooltip title={addCollectionTooltip}>
-              <IconButton
-                size="small"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onAddToCollection(video)
-                }}
-                aria-label={addCollectionTooltip}
-                className={`h-6 w-6 text-indigo-700 ${collectionNames.length ? 'ring-1 ring-emerald-400/90 ring-offset-1' : ''}`}
-              >
-                <BookmarkAddOutlinedIcon fontSize="inherit" />
-              </IconButton>
-            </Tooltip>
-          ) : null}
           <Tooltip title={openFileLabel || zh('用默认程序打开', 'Open with default app')}>
             <IconButton
               size="small"

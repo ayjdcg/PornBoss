@@ -21,6 +21,7 @@ export default function TopBar({
   onBrowserBack,
   onBrowserForward,
   isJavMode,
+  isPhotoMode = false,
   onToggleMode,
   videoSearchInput,
   onVideoSearchInputChange,
@@ -46,8 +47,6 @@ export default function TopBar({
   isModifiedClick,
   javTab,
   onSwitchJavTab,
-  videoTab,
-  onSwitchVideoTab,
   filterSummary,
   onOpenJavQueryEditor,
   showDirectorySetupHint,
@@ -105,7 +104,7 @@ export default function TopBar({
 
   useEffect(() => {
     updateTopbarOffset()
-  }, [isJavMode, javTab, javRandomMode, videoTab])
+  }, [isJavMode, javTab, javRandomMode])
 
   useEffect(() => {
     if (!directoryMenuOpen) return
@@ -169,7 +168,7 @@ export default function TopBar({
                       variant={javTab === 'list' ? 'contained' : 'outlined'}
                       onClick={() => onSwitchJavTab('list')}
                     >
-                      {zh('作品', 'JAV')}
+                      {isPhotoMode ? zh('写真', 'Photo') : zh('作品', 'JAV')}
                     </Button>
                     <Button
                       variant={javTab === 'idol' ? 'contained' : 'outlined'}
@@ -294,18 +293,6 @@ export default function TopBar({
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <Button
-                      variant={videoTab === 'list' ? 'contained' : 'outlined'}
-                      onClick={() => onSwitchVideoTab?.('list')}
-                    >
-                      {zh('视频', 'Videos')}
-                    </Button>
-                    <Button
-                      variant={videoTab === 'collection' ? 'contained' : 'outlined'}
-                      onClick={() => onSwitchVideoTab?.('collection')}
-                    >
-                      {zh('合集', 'Collections')}
-                    </Button>
                     <form
                       onSubmit={onSubmitVideoSearch}
                       className="flex items-center overflow-hidden rounded-full border border-gray-200 bg-white shadow-sm"
@@ -313,11 +300,7 @@ export default function TopBar({
                       <input
                         value={videoSearchInput}
                         onChange={(e) => onVideoSearchInputChange(e.target.value)}
-                        placeholder={
-                          videoTab === 'collection'
-                            ? zh('搜索合集名称', 'Search collection name')
-                            : zh('搜索文件名', 'Search filename')
-                        }
+                        placeholder={zh('搜索文件名', 'Search filename')}
                         className="h-10 flex-1 border-0 bg-white px-4 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                         aria-label={zh('搜索视频', 'Search videos')}
                       />
@@ -342,32 +325,26 @@ export default function TopBar({
                         <SearchIcon fontSize="small" />
                       </Button>
                     </form>
-                    {videoTab !== 'collection' ? (
-                      <div className="flex items-center gap-2">
-                        <Button
-                          component="a"
-                          href={randomHref}
-                          startIcon={<ShuffleOutlinedIcon fontSize="small" />}
-                          variant="outlined"
-                          onClick={(e) => {
-                            if (isModifiedClick(e)) return
-                            e.preventDefault()
-                            onRandomClick()
-                          }}
-                        >
-                          {zh('随机', 'Random')}
-                        </Button>
-                      </div>
-                    ) : null}
-                    {videoTab === 'list' ? (
-                      <Button
-                        startIcon={<LocalOfferOutlinedIcon fontSize="small" />}
-                        variant="outlined"
-                        onClick={onOpenTagModal}
-                      >
-                        {zh('标签', 'Tag')}
-                      </Button>
-                    ) : null}
+                    <Button
+                      component="a"
+                      href={randomHref}
+                      startIcon={<ShuffleOutlinedIcon fontSize="small" />}
+                      variant="outlined"
+                      onClick={(e) => {
+                        if (isModifiedClick(e)) return
+                        e.preventDefault()
+                        onRandomClick()
+                      }}
+                    >
+                      {zh('随机', 'Random')}
+                    </Button>
+                    <Button
+                      startIcon={<LocalOfferOutlinedIcon fontSize="small" />}
+                      variant="outlined"
+                      onClick={onOpenTagModal}
+                    >
+                      {zh('标签', 'Tag')}
+                    </Button>
                   </div>
                 )}
 
@@ -631,11 +608,15 @@ export default function TopBar({
             </div>
             <Button
               variant="contained"
-              color={isJavMode ? 'secondary' : 'primary'}
+              color={isPhotoMode ? 'warning' : isJavMode ? 'secondary' : 'primary'}
               startIcon={<SwapHorizOutlinedIcon fontSize="small" />}
               onClick={onToggleMode}
             >
-              {isJavMode ? zh('切换到视频', 'To Video') : zh('切换到 JAV', 'To JAV')}
+              {!isJavMode
+                ? zh('切换到 JAV', 'To JAV')
+                : isPhotoMode
+                  ? zh('切换到视频', 'To Video')
+                  : zh('切换到写真', 'To Photo')}
             </Button>
           </div>
         </div>

@@ -17,13 +17,11 @@ import (
 
 // CollectionSummary is returned by list APIs.
 type CollectionSummary struct {
-	ID            int64  `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	Count         int64  `json:"count"`
-	SampleCode    string `json:"sample_code"`
-	VideoCount    int64  `json:"video_count"`
-	SampleVideoID int64  `json:"sample_video_id"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Count       int64  `json:"count"`
+	SampleCode  string `json:"sample_code"`
 }
 
 // CreateCollection inserts a new collection.
@@ -102,17 +100,11 @@ func ListCollections(ctx context.Context) ([]CollectionSummary, error) {
 		Table("collection c").
 		Select(`c.id, c.name, c.description,
 			COUNT(DISTINCT jc.jav_id) AS count,
-			COUNT(DISTINCT vc.video_id) AS video_count,
 			(SELECT j.code FROM jav_collection jc2
 			 JOIN jav j ON j.id = jc2.jav_id
 			 WHERE jc2.collection_id = c.id
-			 ORDER BY j.code LIMIT 1) AS sample_code,
-			(SELECT vc2.video_id FROM video_collection vc2
-			 JOIN video v ON v.id = vc2.video_id
-			 WHERE vc2.collection_id = c.id
-			 ORDER BY v.created_at DESC, vc2.video_id LIMIT 1) AS sample_video_id`).
+			 ORDER BY j.code LIMIT 1) AS sample_code`).
 		Joins("LEFT JOIN jav_collection jc ON jc.collection_id = c.id").
-		Joins("LEFT JOIN video_collection vc ON vc.collection_id = c.id").
 		Group("c.id, c.name, c.description").
 		Order("c.name COLLATE NOCASE").
 		Scan(&rows).Error
@@ -251,107 +243,4 @@ func ListJavsInCollectionForAnalysis(ctx context.Context, collectionID int64, li
 		return nil, err
 	}
 	return items, nil
-}
-
-type videoCollectionRow struct {
-	VideoID      int64  `gorm:"column:video_id"`
-	CollectionID int64  `gorm:"column:collection_id"`
-	Name         string `gorm:"column:name"`
-}
-
-// attachVideoCollections fills Collections on each Video item for API responses.
-func attachVideoCollections(ctx context.Context, items []models.Video) error {
-	if len(items) == 0 {
-		return nil
-	}
-	ids := make([]int64, 0, len(items))
-	for _, item := range items {
-		if item.ID > 0 {
-			ids = append(ids, item.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-
-	var rows []videoCollectionRow
-	if err := common.DB.WithContext(ctx).
-		Table("video_collection vc").
-		Select("vc.video_id, c.id AS collection_id, c.name").
-		Joins("JOIN collection c ON c.id = vc.collection_id").
-		Where("vc.video_id IN ?", ids).
-		Order("c.name COLLATE NOCASE").
-		Scan(&rows).Error; err != nil {
-		return fmt.Errorf("load video collections: %w", err)
-	}
-
-	byVideoID := make(map[int64][]models.CollectionBrief, len(ids))
-	for _, row := range rows {
-		byVideoID[row.VideoID] = append(byVideoID[row.VideoID], models.CollectionBrief{
-			ID:   row.CollectionID,
-			Name: row.Name,
-		})
-	}
-	for i := range items {
-		items[i].Collections = byVideoID[items[i].ID]
-	}
-	return nil
-}
-
-// AddVideosToCollection adds video rows to a collection (idempotent).
-func AddVideosToCollection(ctx context.Context, collectionID int64, videoIDs []int64) error {
-	if collectionID <= 0 || len(videoIDs) == 0 {
-		return nil
-	}
-	clean := uniqueInt64s(videoIDs)
-	if len(clean) == 0 {
-		return nil
-	}
-	var col models.Collection
-	if err := common.DB.WithContext(ctx).First(&col, collectionID).Error; err != nil {
-		return fmt.Errorf("find collection: %w", err)
-	}
-	return common.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		now := time.Now()
-		rows := make([]models.VideoCollection, 0, len(clean))
-		for _, vid := range clean {
-			rows = append(rows, models.VideoCollection{CollectionID: collectionID, VideoID: vid, CreatedAt: now})
-		}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error; err != nil {
-			return fmt.Errorf("insert video_collection: %w", err)
-		}
-		return nil
-	})
-}
-
-// RemoveVideosFromCollection removes video rows from a collection.
-func RemoveVideosFromCollection(ctx context.Context, collectionID int64, videoIDs []int64) error {
-	if collectionID <= 0 || len(videoIDs) == 0 {
-		return nil
-	}
-	clean := uniqueInt64s(videoIDs)
-	if len(clean) == 0 {
-		return nil
-	}
-	if err := common.DB.WithContext(ctx).
-		Where("collection_id = ? AND video_id IN ?", collectionID, clean).
-		Delete(&models.VideoCollection{}).Error; err != nil {
-		return fmt.Errorf("remove video from collection: %w", err)
-	}
-	return nil
-}
-
-// ListVideoIDsInCollection returns video ids belonging to a collection.
-func ListVideoIDsInCollection(ctx context.Context, collectionID int64) ([]int64, error) {
-	if collectionID <= 0 {
-		return nil, errors.New("invalid collection id")
-	}
-	var ids []int64
-	if err := common.DB.WithContext(ctx).
-		Model(&models.VideoCollection{}).
-		Where("collection_id = ?", collectionID).
-		Pluck("video_id", &ids).Error; err != nil {
-		return nil, fmt.Errorf("list video ids in collection: %w", err)
-	}
-	return ids, nil
 }

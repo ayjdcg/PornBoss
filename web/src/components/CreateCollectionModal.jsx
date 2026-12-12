@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Button, TextField } from '@mui/material'
 import { zh } from '@/utils/i18n'
 
-export default function CreateCollectionModal({ open, onClose, onCreate }) {
+export default function CreateCollectionModal({ open, onClose, onCreate, collection = null }) {
+  const isEdit = Boolean(collection?.id)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [saving, setSaving] = useState(false)
@@ -10,11 +11,11 @@ export default function CreateCollectionModal({ open, onClose, onCreate }) {
 
   useEffect(() => {
     if (!open) return
-    setName('')
-    setDescription('')
+    setName(String(collection?.name || ''))
+    setDescription(String(collection?.description || ''))
     setSaving(false)
     setError('')
-  }, [open])
+  }, [open, collection])
 
   if (!open) return null
 
@@ -29,12 +30,16 @@ export default function CreateCollectionModal({ open, onClose, onCreate }) {
     setError('')
     try {
       await onCreate?.({
+        id: isEdit ? Number(collection.id) : undefined,
         name: trimmedName,
         description: description.trim(),
       })
       onClose?.()
     } catch (err) {
-      setError(err?.message || zh('创建失败', 'Create failed'))
+      setError(
+        err?.message ||
+          (isEdit ? zh('保存失败', 'Save failed') : zh('创建失败', 'Create failed'))
+      )
     } finally {
       setSaving(false)
     }
@@ -45,7 +50,9 @@ export default function CreateCollectionModal({ open, onClose, onCreate }) {
       <div className="w-full max-w-md overflow-hidden rounded-lg bg-white shadow-xl">
         <form onSubmit={handleSubmit}>
           <div className="flex items-center justify-between border-b px-4 py-3">
-            <h2 className="text-base font-semibold">{zh('新建合集', 'New collection')}</h2>
+            <h2 className="text-base font-semibold">
+              {isEdit ? zh('编辑合集', 'Edit collection') : zh('新建合集', 'New collection')}
+            </h2>
             <button
               type="button"
               className="text-gray-500 hover:text-gray-800"
@@ -88,7 +95,13 @@ export default function CreateCollectionModal({ open, onClose, onCreate }) {
               {zh('取消', 'Cancel')}
             </Button>
             <Button size="small" variant="contained" type="submit" disabled={saving}>
-              {saving ? zh('创建中…', 'Creating...') : zh('创建', 'Create')}
+              {saving
+                ? isEdit
+                  ? zh('保存中…', 'Saving...')
+                  : zh('创建中…', 'Creating...')
+                : isEdit
+                  ? zh('保存', 'Save')
+                  : zh('创建', 'Create')}
             </Button>
           </div>
         </form>

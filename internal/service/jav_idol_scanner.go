@@ -13,27 +13,6 @@ import (
 	"pornboss/internal/util"
 )
 
-// StartIdolProfileScanner periodically scans JAV idols with incomplete profile data.
-// It runs ScanIdolProfiles immediately and then on every interval until ctx is done, filling
-// missing profile fields such as names, measurements, birth date, and profile URL from external
-// actress metadata providers.
-func StartIdolProfileScanner(ctx context.Context, interval time.Duration) {
-	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			if err := ScanIdolProfiles(ctx); err != nil {
-				logging.Error("idol profile scan failed: %v", err)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-}
-
 // ScanIdolProfiles scans jav_idol rows that are missing profile fields.
 // For each idol, it tries to find a solo work code to query JavDatabase, also looks up the idol by
 // Japanese/name data in JavModel, merges the returned actress details, normalizes Chinese names,

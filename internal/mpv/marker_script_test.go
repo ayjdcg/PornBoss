@@ -39,3 +39,17 @@ func TestBuildMarkerScriptArgsSkipsWithoutVideo(t *testing.T) {
 		t.Fatalf("expected nil args, got %v", args)
 	}
 }
+
+func TestMarkerScriptSupportsInPlayerNotesAndLiveChapters(t *testing.T) {
+	for _, expected := range []string{
+		`pcall(require, "mp.input")`,
+		`input.get({`,
+		`mp.set_property_native("pause", true)`,
+		`mp.set_property_native("chapter-list", chapters)`,
+		`add_live_chapter(time_pos, note)`,
+	} {
+		if !strings.Contains(pornbossMarkerLua, expected) {
+			t.Fatalf("marker script does not contain %q", expected)
+		}
+	}
+}

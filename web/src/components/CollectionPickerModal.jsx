@@ -27,7 +27,6 @@ export default function CollectionPickerModal({
   loading,
   onPick,
   onCreateNew,
-  contentKind = 'jav',
   targetIds = [],
   items = [],
 }) {
@@ -44,7 +43,6 @@ export default function CollectionPickerModal({
           .includes(q.trim().toLowerCase())
       )
     : rows
-  const countFor = (row) => (contentKind === 'video' ? row?.video_count || 0 : row?.count || 0)
 
   if (!open) return null
 
@@ -95,7 +93,7 @@ export default function CollectionPickerModal({
                     >
                       <span className="min-w-0">
                         <span className="font-medium">{c.name}</span>
-                        <span className="ml-2 text-xs text-gray-500">({countFor(c)})</span>
+                        <span className="ml-2 text-xs text-gray-500">({c?.count || 0})</span>
                       </span>
                       {showBadge ? (
                         <span

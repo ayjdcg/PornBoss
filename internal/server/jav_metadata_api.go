@@ -31,6 +31,7 @@ func patchJavMetadata(c *gin.Context) {
 		IdolIDs     []int64  `json:"idol_ids"`
 		IdolNames   []string `json:"idol_names"`
 		Lock        *bool    `json:"lock"`
+		IsPhoto     *bool    `json:"is_photo"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid payload"})
@@ -57,6 +58,7 @@ func patchJavMetadata(c *gin.Context) {
 		IdolIDs:     req.IdolIDs,
 		IdolNames:   req.IdolNames,
 		Lock:        req.Lock,
+		IsPhoto:     req.IsPhoto,
 	}
 
 	item, err := dbpkg.PatchJavMetadata(c.Request.Context(), id, patch, isEnglish)

@@ -191,8 +191,8 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
             </p>
             <p className="mt-1 text-xs text-gray-400">
               {zh(
-                '提示：用 MPV 播放时按 M 可在当前进度打点（备注默认为「标记」，可在此修改）。',
-                'Tip: while playing with MPV, press M to mark the current time (default note “标记”, editable here).'
+                '提示：用 MPV 播放时按 M，直接在播放器内填写说明并保存；新标记会立即显示在进度条上。',
+                'Tip: while playing with MPV, press M to enter a note in the player. The new marker appears on the seekbar immediately.'
               )}
             </p>
           </div>

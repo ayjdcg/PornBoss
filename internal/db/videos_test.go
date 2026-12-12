@@ -49,7 +49,7 @@ func TestListVideosSortByDurationDirections(t *testing.T) {
 	}
 	createVideoLocationsForVideos(t, db, shortVideo, longVideo)
 
-	items, err := ListVideos(ctx, 20, 0, nil, "", "duration", nil, nil, true, 0)
+	items, err := ListVideos(ctx, 20, 0, nil, "", "duration", nil, nil, true)
 	if err != nil {
 		t.Fatalf("ListVideos duration: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestListVideosSortByDurationDirections(t *testing.T) {
 		t.Fatalf("unexpected first video: got %d want %d", items[0].ID, longVideo.ID)
 	}
 
-	items, err = ListVideos(ctx, 20, 0, nil, "", "duration_asc", nil, nil, true, 0)
+	items, err = ListVideos(ctx, 20, 0, nil, "", "duration_asc", nil, nil, true)
 	if err != nil {
 		t.Fatalf("ListVideos duration_asc: %v", err)
 	}
@@ -123,14 +123,14 @@ func TestListVideosCanIncludeRecognizedJav(t *testing.T) {
 		t.Fatalf("create video tags: %v", err)
 	}
 
-	defaultItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, nil, true, 0)
+	defaultItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, nil, true)
 	if err != nil {
 		t.Fatalf("ListVideos default: %v", err)
 	}
 	if len(defaultItems) != 1 || defaultItems[0].ID != plainVideo.ID {
 		t.Fatalf("default list should hide recognized jav: %#v", defaultItems)
 	}
-	defaultCount, err := CountVideos(ctx, nil, "", nil, true, 0)
+	defaultCount, err := CountVideos(ctx, nil, "", nil, true)
 	if err != nil {
 		t.Fatalf("CountVideos default: %v", err)
 	}
@@ -145,14 +145,14 @@ func TestListVideosCanIncludeRecognizedJav(t *testing.T) {
 		t.Fatalf("default tag count should hide recognized jav: %#v", defaultTags)
 	}
 
-	allItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, nil, false, 0)
+	allItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, nil, false)
 	if err != nil {
 		t.Fatalf("ListVideos include jav: %v", err)
 	}
 	if len(allItems) != 2 {
 		t.Fatalf("include jav list should return both videos: got %d", len(allItems))
 	}
-	allCount, err := CountVideos(ctx, nil, "", nil, false, 0)
+	allCount, err := CountVideos(ctx, nil, "", nil, false)
 	if err != nil {
 		t.Fatalf("CountVideos include jav: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestVideoLocationsAllowSameVideoInMultipleDirectories(t *testing.T) {
 		t.Fatalf("reconcile: %v", err)
 	}
 
-	items, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, nil, true, 0)
+	items, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, nil, true)
 	if err != nil {
 		t.Fatalf("ListVideos: %v", err)
 	}
@@ -218,49 +218,49 @@ func TestVideoLocationsAllowSameVideoInMultipleDirectories(t *testing.T) {
 	if len(items[0].Locations) != 1 || len(items[1].Locations) != 1 {
 		t.Fatalf("list rows should be location-level: %#v", items)
 	}
-	count, err := CountVideos(ctx, nil, "", nil, true, 0)
+	count, err := CountVideos(ctx, nil, "", nil, true)
 	if err != nil {
 		t.Fatalf("CountVideos: %v", err)
 	}
 	if count != 2 {
 		t.Fatalf("unexpected location count: got %d want 2", count)
 	}
-	dirBItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, []int64{dirB.ID}, true, 0)
+	dirBItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, []int64{dirB.ID}, true)
 	if err != nil {
 		t.Fatalf("ListVideos dir filter: %v", err)
 	}
 	if len(dirBItems) != 1 || dirBItems[0].LocationID != locB.ID || dirBItems[0].Path != "copies/movie.mp4" {
 		t.Fatalf("unexpected filtered items: %#v", dirBItems)
 	}
-	dirBCount, err := CountVideos(ctx, nil, "", []int64{dirB.ID}, true, 0)
+	dirBCount, err := CountVideos(ctx, nil, "", []int64{dirB.ID}, true)
 	if err != nil {
 		t.Fatalf("CountVideos dir filter: %v", err)
 	}
 	if dirBCount != 1 {
 		t.Fatalf("unexpected filtered count: got %d want 1", dirBCount)
 	}
-	pathSearchItems, err := ListVideos(ctx, 20, 0, nil, "copies", "recent", nil, nil, true, 0)
+	pathSearchItems, err := ListVideos(ctx, 20, 0, nil, "copies", "recent", nil, nil, true)
 	if err != nil {
 		t.Fatalf("ListVideos path search: %v", err)
 	}
 	if len(pathSearchItems) != 0 {
 		t.Fatalf("search should use filename, not relative path directories: %#v", pathSearchItems)
 	}
-	filenameSearchItems, err := ListVideos(ctx, 20, 0, nil, "movie.mp4", "recent", nil, nil, true, 0)
+	filenameSearchItems, err := ListVideos(ctx, 20, 0, nil, "movie.mp4", "recent", nil, nil, true)
 	if err != nil {
 		t.Fatalf("ListVideos filename search: %v", err)
 	}
 	if len(filenameSearchItems) != 2 {
 		t.Fatalf("filename search should match both copies: got %d want 2", len(filenameSearchItems))
 	}
-	disabledItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, []int64{0}, true, 0)
+	disabledItems, err := ListVideos(ctx, 20, 0, nil, "", "recent", nil, []int64{0}, true)
 	if err != nil {
 		t.Fatalf("ListVideos disabled dir filter: %v", err)
 	}
 	if len(disabledItems) != 0 {
 		t.Fatalf("disabled directory filter should return no rows: %#v", disabledItems)
 	}
-	disabledCount, err := CountVideos(ctx, nil, "", []int64{0}, true, 0)
+	disabledCount, err := CountVideos(ctx, nil, "", []int64{0}, true)
 	if err != nil {
 		t.Fatalf("CountVideos disabled dir filter: %v", err)
 	}
@@ -500,6 +500,7 @@ func assertModelIndexes(t *testing.T, db *gorm.DB) {
 	assertTableIndexes(t, db, "jav", []string{
 		"idx_jav_code",
 		"idx_jav_is_delete",
+		"idx_jav_is_photo",
 		"idx_jav_metadata_only",
 		"idx_jav_series_en_id",
 		"idx_jav_series_id",

@@ -12,7 +12,6 @@ export async function fetchVideos({
   seed = null,
   directoryIds = [],
   hideJav = true,
-  collectionId = null,
 } = {}) {
   const params = new URLSearchParams()
   params.set('limit', String(limit))
@@ -23,7 +22,6 @@ export async function fetchVideos({
   if (seed != null) params.set('seed', String(seed))
   if (directoryIds.length) params.set('directory_ids', directoryIds.join(','))
   params.set('hide_jav', hideJav ? '1' : '0')
-  if (collectionId) params.set('collection_id', String(collectionId))
   const res = await fetch(`/videos?${params.toString()}`)
   if (!res.ok) throw new Error(zh('加载视频失败', 'Failed to load videos'))
   const data = await res.json()
@@ -351,6 +349,36 @@ export async function createDirectory({ path }) {
   return res.json()
 }
 
+export async function syncDirectories({ onProgress } = {}) {
+  const res = await fetch('/directories/sync', { method: 'POST' })
+  if (!res.ok && res.status !== 409) {
+    const err = await res.json().catch(() => ({}))
+    throw new Error(err.error || zh('同步目录失败', 'Failed to sync directories'))
+  }
+  if (res.ok) {
+    const started = await res.json()
+    onProgress?.(started)
+  }
+
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 750))
+    const statusRes = await fetch('/directories/sync')
+    if (!statusRes.ok) {
+      const err = await statusRes.json().catch(() => ({}))
+      throw new Error(err.error || zh('读取同步进度失败', 'Failed to read sync progress'))
+    }
+    const status = await statusRes.json()
+    onProgress?.(status)
+    if (status.status === 'completed') return status
+    if (status.status === 'failed') {
+      throw new Error(status.error || zh('同步目录失败', 'Failed to sync directories'))
+    }
+    if (status.status !== 'running') {
+      throw new Error(zh('同步任务已中断', 'Directory sync was interrupted'))
+    }
+  }
+}
+
 export async function pickDirectory() {
   const res = await fetch('/directories/pick', {
     method: 'POST',
@@ -393,6 +421,7 @@ export async function fetchJavs({
   directoryIds = [],
   hasVideo = '',
   deleted = '',
+  isPhoto = '',
 } = {}) {
   const params = new URLSearchParams()
   params.set('limit', String(limit))
@@ -408,6 +437,7 @@ export async function fetchJavs({
   if (directoryIds.length) params.set('directory_ids', directoryIds.join(','))
   if (hasVideo) params.set('has_video', hasVideo)
   if (deleted) params.set('deleted', deleted)
+  if (isPhoto) params.set('is_photo', isPhoto)
   const res = await fetch(`/jav?${params.toString()}`)
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
@@ -762,30 +792,6 @@ export async function removeJavsFromCollection(collectionId, javIds) {
     method: 'POST',
     headers: jsonHeaders,
     body: JSON.stringify({ collection_id: collectionId, jav_ids: javIds }),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.error || zh('移出合集失败', 'Failed to remove from collection'))
-  }
-}
-
-export async function addVideosToCollection(collectionId, videoIds) {
-  const res = await fetch('/collections/videos/add', {
-    method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify({ collection_id: collectionId, video_ids: videoIds }),
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.error || zh('加入合集失败', 'Failed to add to collection'))
-  }
-}
-
-export async function removeVideosFromCollection(collectionId, videoIds) {
-  const res = await fetch('/collections/videos/remove', {
-    method: 'POST',
-    headers: jsonHeaders,
-    body: JSON.stringify({ collection_id: collectionId, video_ids: videoIds }),
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))

@@ -9,6 +9,7 @@ import {
   removeTagFromVideos,
   fetchDirectories,
   createDirectory,
+  syncDirectories as syncDirectoriesApi,
   updateDirectory,
   deleteDirectory as deleteDirectoryApi,
   fetchJavs,
@@ -127,7 +128,6 @@ const videoListRequestKey = (state, directoryIds = directoryQueryIds(state)) => 
     (state.selectedTags || []).join(','),
     directoryIds.join(','),
     state.videoHideJav ? 'hide-jav' : 'show-jav',
-    state.videoCollectionId || '',
   ].join('|')
 }
 
@@ -148,6 +148,7 @@ const javListRequestKey = (state, directoryIds = directoryQueryIds(state)) => {
     state.javRandomMode ? state.javRandomSeed || '' : '',
     directoryIds.join(','),
     normalizeJavHasVideo(state.javHasVideo),
+    state.viewMode === 'photo' ? 'photo' : 'jav',
   ].join('|')
 }
 
@@ -201,10 +202,7 @@ export const useStore = create((set, get) => ({
   randomSeed: null,
   javRandomMode: false,
   javRandomSeed: null,
-  viewMode: 'video', // video | jav
-  videoTab: 'list', // list | collection
-  videoCollectionId: null,
-  videoCollectionName: '',
+  viewMode: 'video', // video | jav | photo
   javTab: 'list', // list | idol | studio | series | collection | import
   javCollectionId: null,
   javCollectionName: '',
@@ -381,95 +379,10 @@ export const useStore = create((set, get) => ({
   clearRandomMode: () => set({ randomMode: false, randomSeed: null }),
   clearJavRandom: () => set({ javTempSort: '', javRandomMode: false, javRandomSeed: null }),
   setViewMode: (mode) => {
-    if (mode !== 'video' && mode !== 'jav') return
-    set({ viewMode: mode, ...(mode === 'jav' ? { videoTempSort: '' } : { javTempSort: '' }) })
-  },
-  setVideoTab: (tab) => {
-    if (tab !== 'list' && tab !== 'collection') return
-    set({ videoTab: tab, videoTempSort: '' })
-  },
-  setVideoCollectionId: (id, name = '') => {
-    const cid = Number(id)
-    const nextId = Number.isFinite(cid) && cid > 0 ? cid : null
+    if (mode !== 'video' && mode !== 'jav' && mode !== 'photo') return
     set({
-      videoCollectionId: nextId,
-      videoCollectionName: nextId ? String(name || '').trim() : '',
-      page: 1,
-      videoTempSort: '',
-      randomMode: false,
-      randomSeed: null,
-      selectedVideoIds: new Set(),
-      selectedVideoMeta: {},
-    })
-  },
-  patchVideoCollectionMembership: ({ videoIds, collection, add }) => {
-    const collectionId = Number(collection?.id)
-    const collectionName = String(collection?.name || '').trim()
-    if (
-      !Number.isFinite(collectionId) ||
-      collectionId <= 0 ||
-      !Array.isArray(videoIds) ||
-      videoIds.length === 0
-    ) {
-      return
-    }
-    const idSet = new Set(
-      videoIds.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
-    )
-    if (!idSet.size) return
-
-    set((state) => {
-      const currentCollectionId = Number(state.videoCollectionId)
-      let changedCount = 0
-      let nextItems = Array.isArray(state.videos) ? state.videos : []
-
-      if (add) {
-        nextItems = nextItems.map((row) => {
-          const videoId = Number(row?.id)
-          if (!idSet.has(videoId)) return row
-          const cols = Array.isArray(row.collections) ? row.collections : []
-          if (cols.some((col) => Number(col?.id) === collectionId)) return row
-          changedCount += 1
-          return {
-            ...row,
-            collections: [...cols, { id: collectionId, name: collectionName }],
-          }
-        })
-      } else {
-        nextItems = nextItems
-          .map((row) => {
-            const videoId = Number(row?.id)
-            if (!idSet.has(videoId)) return row
-            const cols = Array.isArray(row.collections) ? row.collections : []
-            if (!cols.some((col) => Number(col?.id) === collectionId)) return row
-            changedCount += 1
-            return {
-              ...row,
-              collections: cols.filter((col) => Number(col?.id) !== collectionId),
-            }
-          })
-          .filter((row) => {
-            if (currentCollectionId !== collectionId) return true
-            return !idSet.has(Number(row?.id))
-          })
-      }
-
-      const countDelta = add ? changedCount : -changedCount
-      const nextCollections = (state.javCollections || []).map((row) => {
-        if (Number(row?.id) !== collectionId || !countDelta) return row
-        return { ...row, video_count: Math.max(0, (row.video_count || 0) + countDelta) }
-      })
-
-      const nextTotal =
-        !add && currentCollectionId === collectionId
-          ? Math.max(0, (state.total || 0) - changedCount)
-          : state.total
-
-      return {
-        videos: nextItems,
-        javCollections: nextCollections,
-        total: nextTotal,
-      }
+      viewMode: mode,
+      ...(mode === 'jav' || mode === 'photo' ? { videoTempSort: '' } : { javTempSort: '' }),
     })
   },
   setJavTab: (tab) => {
@@ -850,7 +763,6 @@ export const useStore = create((set, get) => ({
       videoHideJav,
       randomMode,
       randomSeed,
-      videoCollectionId,
     } = get()
     const directoryIds = directoryQueryIds(get())
     const search = searchTerm ? searchTerm : ''
@@ -872,7 +784,6 @@ export const useStore = create((set, get) => ({
         seed: randomMode ? randomSeed : null,
         directoryIds,
         hideJav: videoHideJav,
-        collectionId: videoCollectionId,
       })
       if (reqId !== videoLoadSeq || key !== videoListRequestKey(get())) return
       const total = resp.total ?? 0
@@ -913,7 +824,6 @@ export const useStore = create((set, get) => ({
         sort: effectiveSort,
         directoryIds,
         hideJav: state.videoHideJav,
-        collectionId: state.videoCollectionId,
       })
       if (
         loadReqId !== videoLoadSeq ||
@@ -961,10 +871,12 @@ export const useStore = create((set, get) => ({
       javRandomMode,
       javRandomSeed,
       javHasVideo,
+      viewMode,
     } = get()
     const directoryIds = directoryQueryIds(get())
     const search = javSearchTerm || ''
     const effectiveSort = javTempSort || javSort
+    const isPhoto = viewMode === 'photo' ? 'yes' : 'no'
     const key = javListRequestKey(get(), directoryIds)
     if (!options.force && key === lastJavFetchKey) {
       return
@@ -986,6 +898,7 @@ export const useStore = create((set, get) => ({
         seed: javRandomMode ? javRandomSeed : null,
         directoryIds,
         hasVideo: javHasVideo,
+        isPhoto,
       })
       if (reqId !== javLoadSeq || key !== javListRequestKey(get())) return
       const items = resp.items || []
@@ -1026,9 +939,11 @@ export const useStore = create((set, get) => ({
         tagIds: state.javTags,
         studioId: state.javStudioId,
         seriesId: state.javSeriesId,
+        collectionId: state.javCollectionId,
         sort: effectiveSort,
         directoryIds,
         hasVideo: state.javHasVideo,
+        isPhoto: state.viewMode === 'photo' ? 'yes' : 'no',
       })
       if (
         loadReqId !== javLoadSeq ||
@@ -1474,15 +1389,24 @@ export const useStore = create((set, get) => ({
     const dir = await createDirectory({ path })
     const next = dir && !dir.is_delete ? [...get().directories, dir] : get().directories
     const state = get()
+    // A directory filter controls what is displayed, not what the server scans.  When the
+    // current filter is custom (including "all disabled"), retain its existing choices but
+    // include a just-created directory.  Otherwise the first sync succeeds invisibly: its
+    // videos/JAV records are immediately filtered out by the stale empty selection.
+    const nextEnabled =
+      state.directoryFilterMode === DIRECTORY_FILTER_ALL
+        ? cleanDirectoryIds(next.map((directory) => directory?.id))
+        : cleanDirectoryIds([
+            ...state.enabledDirectoryIds,
+            ...(dir && !dir.is_delete ? [dir.id] : []),
+          ])
     set({
       directories: next,
-      enabledDirectoryIds:
-        state.directoryFilterMode === DIRECTORY_FILTER_ALL
-          ? cleanDirectoryIds(next.map((directory) => directory?.id))
-          : state.enabledDirectoryIds,
+      enabledDirectoryIds: nextEnabled,
     })
     return dir
   },
+  syncDirectories: async (options = {}) => syncDirectoriesApi(options),
   updateDirectory: async (id, payload) => {
     const dir = await updateDirectory(id, payload)
     const state = get()

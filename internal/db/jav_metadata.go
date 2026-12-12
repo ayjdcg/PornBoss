@@ -30,6 +30,7 @@ type JavMetadataPatch struct {
 	IdolIDs     []int64  // nil = leave idols unchanged; non-nil replaces idols for current metadata language
 	IdolNames   []string // new idol names to create and link when IdolIDs is non-nil
 	Lock        *bool
+	IsPhoto     *bool
 }
 
 func patchLockEnabled(patch JavMetadataPatch) bool {
@@ -182,6 +183,11 @@ func PatchJavMetadata(ctx context.Context, javID int64, patch JavMetadataPatch, 
 			if err := replaceJavIdolsForLanguageTx(tx, rec.ID, isEnglish, patch.IdolIDs, patch.IdolNames); err != nil {
 				return err
 			}
+		}
+
+		if patch.IsPhoto != nil {
+			rec.IsPhoto = *patch.IsPhoto
+			updates["is_photo"] = rec.IsPhoto
 		}
 
 		if len(updates) > 0 {

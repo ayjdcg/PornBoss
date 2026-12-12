@@ -24,7 +24,9 @@ const pornbossMarkerLua = `local options = {
 require("mp.options").read_options(options, "pornboss_marker")
 
 local utils = require("mp.utils")
+local input_ok, input = pcall(require, "mp.input")
 local busy = false
+local input_open = false
 
 local function trim(s)
     return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -53,30 +55,35 @@ local function json_string(value)
     return '"' .. text .. '"'
 end
 
-local function mark_at_current()
-    if busy then
-        return
+local function add_live_chapter(time_pos, note)
+    local chapters = mp.get_property_native("chapter-list") or {}
+    if time_pos > 0 then
+        local has_leading_chapter = false
+        for _, chapter in ipairs(chapters) do
+            if (tonumber(chapter.time) or 0) <= 0 then
+                has_leading_chapter = true
+                break
+            end
+        end
+        if not has_leading_chapter then
+            table.insert(chapters, { time = 0, title = "" })
+        end
     end
+    table.insert(chapters, { time = time_pos, title = note })
+    table.sort(chapters, function(a, b)
+        return (tonumber(a.time) or 0) < (tonumber(b.time) or 0)
+    end)
+    mp.set_property_native("chapter-list", chapters)
+end
 
-    local video_id = tonumber(options.video_id) or 0
-    if video_id <= 0 then
-        mp.osd_message("无法打点：未绑定视频", 2)
-        return
-    end
-
-    local time_pos = mp.get_property_number("time-pos")
-    if time_pos == nil then
-        mp.osd_message("无法打点：无播放进度", 2)
-        return
-    end
-
+local function save_marker(video_id, time_pos, note)
     local api_base = trim(options.api_base):gsub("/+$", "")
     if api_base == "" then
         mp.osd_message("无法打点：API 未配置", 2)
         return
     end
 
-    local note = trim(options.note)
+    note = trim(note)
     if note == "" then
         note = "标记"
     end
@@ -123,7 +130,57 @@ local function mark_at_current()
         return
     end
 
-    mp.osd_message(string.format("已标记 %s", format_time(time_pos)), 2)
+    add_live_chapter(time_pos, note)
+    mp.osd_message(string.format("已标记 %s：%s", format_time(time_pos), note), 3)
+end
+
+local function mark_at_current()
+    if busy or input_open then
+        return
+    end
+
+    local video_id = tonumber(options.video_id) or 0
+    if video_id <= 0 then
+        mp.osd_message("无法打点：未绑定视频", 2)
+        return
+    end
+
+    local time_pos = mp.get_property_number("time-pos")
+    if time_pos == nil then
+        mp.osd_message("无法打点：无播放进度", 2)
+        return
+    end
+
+    local was_paused = mp.get_property_native("pause") == true
+    mp.set_property_native("pause", true)
+
+    if not input_ok or input == nil then
+        save_marker(video_id, time_pos, options.note)
+        if not was_paused then
+            mp.set_property_native("pause", false)
+        end
+        return
+    end
+
+    input_open = true
+    input.get({
+        prompt = string.format("[%s] 标记说明：", format_time(time_pos)),
+        default_text = "",
+        id = "pornboss-marker-note",
+        submit = function(text)
+            save_marker(video_id, time_pos, text)
+        end,
+        closed = function()
+            input_open = false
+            if not was_paused then
+                mp.set_property_native("pause", false)
+            end
+        end,
+        console_opt_overrides = {
+            font_size = 26,
+            background_alpha = 96,
+        },
+    })
 end
 
 mp.add_key_binding(nil, "mark", mark_at_current)

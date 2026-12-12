@@ -1,4 +1,6 @@
-import { Button } from '@mui/material'
+import { Button, IconButton } from '@mui/material'
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined'
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 
 import { zh } from '@/utils/i18n'
 
@@ -8,10 +10,11 @@ export default function JavCollectionListView({
   error,
   onOpenCollection,
   onCreateClick,
+  onEditCollection,
+  onDeleteCollection,
   onRefresh,
   buildCollectionUrl,
   title = zh('JAV 合集', 'JAV Collections'),
-  contentKind = 'jav',
 }) {
   const list = Array.isArray(items) ? items : []
 
@@ -49,7 +52,8 @@ export default function JavCollectionListView({
               item={item}
               href={buildCollectionUrl?.(item)}
               onOpenCollection={onOpenCollection}
-              contentKind={contentKind}
+              onEditCollection={onEditCollection}
+              onDeleteCollection={onDeleteCollection}
             />
           ))}
         </div>
@@ -58,19 +62,11 @@ export default function JavCollectionListView({
   )
 }
 
-function CollectionCard({ item, href, onOpenCollection, contentKind = 'jav' }) {
-  const cover =
-    contentKind === 'video' && item?.sample_video_id
-      ? `/videos/${item.sample_video_id}/thumbnail`
-      : item?.sample_code
-        ? `/jav/${encodeURIComponent(item.sample_code)}/cover`
-        : null
+function CollectionCard({ item, href, onOpenCollection, onEditCollection, onDeleteCollection }) {
+  const cover = item?.sample_code ? `/jav/${encodeURIComponent(item.sample_code)}/cover` : null
   const name = item?.name || zh('未命名合集', 'Untitled collection')
-  const workCount = contentKind === 'video' ? item?.video_count || 0 : item?.count || 0
-  const workCountLabel =
-    contentKind === 'video'
-      ? zh(`${workCount} 个视频`, `${workCount} videos`)
-      : zh(`${workCount} 部作品`, `${workCount} works`)
+  const workCount = item?.count || 0
+  const workCountLabel = zh(`${workCount} 部作品`, `${workCount} works`)
   const description = String(item?.description || '').trim()
 
   const handleClick = (e) => {
@@ -87,10 +83,15 @@ function CollectionCard({ item, href, onOpenCollection, contentKind = 'jav' }) {
     onOpenCollection?.(item)
   }
 
+  const stopCardNav = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   return (
     <a
       href={href || '#'}
-      className="group flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-white shadow-sm transition hover:shadow-lg"
+      className="group relative flex cursor-pointer flex-col overflow-hidden rounded-lg border bg-white shadow-sm transition hover:shadow-lg"
       onClick={handleClick}
       onKeyDown={(e) => {
         if (e.key === ' ') {
@@ -99,6 +100,36 @@ function CollectionCard({ item, href, onOpenCollection, contentKind = 'jav' }) {
         }
       }}
     >
+      <div className="absolute right-2 top-2 z-10 flex gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+        {onEditCollection ? (
+          <IconButton
+            size="small"
+            className="!bg-white/90 !text-gray-700 shadow-sm hover:!bg-white"
+            aria-label={zh('编辑合集', 'Edit collection')}
+            title={zh('编辑合集', 'Edit collection')}
+            onClick={(event) => {
+              stopCardNav(event)
+              onEditCollection(item)
+            }}
+          >
+            <EditOutlinedIcon fontSize="small" />
+          </IconButton>
+        ) : null}
+        {onDeleteCollection ? (
+          <IconButton
+            size="small"
+            className="!bg-white/90 !text-red-600 shadow-sm hover:!bg-white"
+            aria-label={zh('删除合集', 'Delete collection')}
+            title={zh('删除合集', 'Delete collection')}
+            onClick={(event) => {
+              stopCardNav(event)
+              onDeleteCollection(item)
+            }}
+          >
+            <DeleteOutlineOutlinedIcon fontSize="small" />
+          </IconButton>
+        ) : null}
+      </div>
       <div className="relative aspect-[800/538] w-full overflow-hidden bg-gray-100">
         {cover ? (
           <img

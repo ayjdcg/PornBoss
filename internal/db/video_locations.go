@@ -59,6 +59,25 @@ func VideoLocationsByDirectory(ctx context.Context, directoryID int64) ([]models
 	return locations, nil
 }
 
+// GetVideoLocationByDirectoryPath returns the location for a directory and relative path, including hidden rows.
+func GetVideoLocationByDirectoryPath(ctx context.Context, directoryID int64, relativePath string) (*models.VideoLocation, error) {
+	relativePath = cleanRelativePathForDB(relativePath)
+	if directoryID <= 0 || relativePath == "" {
+		return nil, errors.New("directory id and relative path are required")
+	}
+	var loc models.VideoLocation
+	err := common.DB.WithContext(ctx).
+		Where("directory_id = ? AND relative_path = ?", directoryID, relativePath).
+		First(&loc).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get video location by path: %w", err)
+	}
+	return &loc, nil
+}
+
 // UpsertVideoLocation records or updates the on-disk location for a video.
 func UpsertVideoLocation(ctx context.Context, videoID, directoryID int64, relativePath string, modifiedAt time.Time) (*models.VideoLocation, error) {
 	relativePath = cleanRelativePathForDB(relativePath)

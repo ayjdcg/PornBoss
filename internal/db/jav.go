@@ -1183,6 +1183,22 @@ func videosForJavScanQuery(ctx context.Context) *gorm.DB {
 		Select("vl.id AS location_id, vl.video_id, COALESCE(NULLIF(vl.filename, ''), vl.relative_path) AS filename, vl.jav_id, vl.updated_at, v.duration_sec")
 }
 
+// GetJavByID fetches a jav record by primary key.
+func GetJavByID(ctx context.Context, id int64) (*models.Jav, error) {
+	if id <= 0 {
+		return nil, errors.New("jav id must be positive")
+	}
+	var javRec models.Jav
+	err := common.DB.WithContext(ctx).First(&javRec, id).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get jav by id: %w", err)
+	}
+	return &javRec, nil
+}
+
 // GetJavByCode fetches a jav record by code.
 func GetJavByCode(ctx context.Context, code string) (*models.Jav, error) {
 	var javRec models.Jav
@@ -1239,6 +1255,32 @@ func RestoreJavMetadata(ctx context.Context, javID int64) error {
 		return errors.New("jav not found or not deleted")
 	}
 	return nil
+}
+
+// AssignVideoLocationJavID points a file location at a jav record, replacing any previous link.
+// The previous jav's metadata_only flag is refreshed, and the target jav is marked as having video.
+func AssignVideoLocationJavID(ctx context.Context, locationID, javID int64) error {
+	if locationID <= 0 || javID <= 0 {
+		return errors.New("location id and jav id are required")
+	}
+	return common.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var loc models.VideoLocation
+		if err := tx.Select("id", "jav_id").Where("id = ?", locationID).First(&loc).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("video location %d not found", locationID)
+			}
+			return fmt.Errorf("load video location: %w", err)
+		}
+		if err := tx.Model(&models.VideoLocation{}).Where("id = ?", locationID).Update("jav_id", javID).Error; err != nil {
+			return fmt.Errorf("assign video location jav: %w", err)
+		}
+		if loc.JavID != nil && *loc.JavID != javID {
+			if err := syncJavMetadataOnlyTx(tx, *loc.JavID); err != nil {
+				return err
+			}
+		}
+		return clearJavLinkFlagsTx(tx, javID)
+	})
 }
 
 // SetVideoLocationJavID links a file location to a jav record, guarding against stale updates when expectedUpdatedAt is provided.

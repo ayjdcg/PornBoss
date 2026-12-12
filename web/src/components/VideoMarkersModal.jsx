@@ -4,14 +4,61 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline'
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import { IconButton, Tooltip } from '@mui/material'
-import { createVideoMarker, deleteVideoMarker, fetchVideoMarkers, updateVideoMarker } from '@/api'
+import {
+  createVideoMarker,
+  deleteVideoMarker,
+  exportVideoClip,
+  fetchVideoMarkers,
+  revealVideoLocation,
+  updateVideoMarker,
+} from '@/api'
 import { getVideoDisplayName } from '@/utils/display'
 import { zh } from '@/utils/i18n'
 import { formatPlaybackTime, parsePlaybackTimeInput } from '@/utils/playbackTime'
 
-function MarkerTimeline({ durationSec, markers, onSeek }) {
+const CLIP_GIB = 1024 ** 3
+const CLIP_MIB = 1024 ** 2
+const CLIP_WARN_BYTES = CLIP_GIB
+const CLIP_LARGE_BYTES = 4 * CLIP_GIB
+const CLIP_WARN_SPAN_SEC = 15 * 60
+
+function formatClipSize(bytes) {
+  const value = Number(bytes)
+  if (!Number.isFinite(value) || value < 0) return ''
+  if (value === 0) return '0 MB'
+  if (value >= CLIP_GIB) {
+    const gb = value / CLIP_GIB
+    return `${gb >= 10 ? gb.toFixed(0) : gb.toFixed(1)} GB`
+  }
+  return `${Math.max(1, Math.round(value / CLIP_MIB))} MB`
+}
+
+function estimateClipBytes(fileSize, durationSec, startSec, endSec) {
+  const size = Number(fileSize)
+  const duration = Number(durationSec)
+  const span = endSec - startSec
+  if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(duration) || duration <= 0 || span <= 0) {
+    return null
+  }
+  return Math.round(size * Math.min(1, span / duration))
+}
+
+function clipWarningLevel(spanSec, estimatedBytes, fileSize) {
+  if (estimatedBytes == null) return 'unknown'
+  const halfFile = Number(fileSize) > 0 && estimatedBytes > Number(fileSize) * 0.5
+  if (estimatedBytes >= CLIP_LARGE_BYTES || halfFile) return 'large'
+  if (estimatedBytes >= CLIP_WARN_BYTES || spanSec >= CLIP_WARN_SPAN_SEC) return 'medium'
+  return 'small'
+}
+
+function MarkerTimeline({ durationSec, markers, selectedIds, clipStart, clipEnd, onToggle }) {
   const duration = Number(durationSec)
   const hasDuration = Number.isFinite(duration) && duration > 0
+  const maxTime = hasDuration
+    ? duration
+    : Math.max(...markers.map((item) => item.time_sec), 1)
+  const leftOf = (timeSec) => `${Math.min(100, Math.max(0, (timeSec / maxTime) * 100))}%`
+  const hasSpan = clipStart && clipEnd && clipEnd.time_sec > clipStart.time_sec
 
   return (
     <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
@@ -27,11 +74,17 @@ function MarkerTimeline({ durationSec, markers, onSeek }) {
       </div>
       <div className="relative h-10 rounded-md bg-gray-300/80">
         <div className="absolute inset-y-0 left-0 right-0 rounded-md bg-gradient-to-r from-sky-200/70 to-sky-400/50" />
+        {hasSpan ? (
+          <div
+            className="absolute inset-y-1 z-0 rounded-sm bg-amber-400/80"
+            style={{
+              left: leftOf(clipStart.time_sec),
+              width: `${Math.max(0, ((clipEnd.time_sec - clipStart.time_sec) / maxTime) * 100)}%`,
+            }}
+          />
+        ) : null}
         {markers.map((marker) => {
-          const maxTime = hasDuration
-            ? duration
-            : Math.max(...markers.map((item) => item.time_sec), marker.time_sec, 1)
-          const left = `${Math.min(100, Math.max(0, (marker.time_sec / maxTime) * 100))}%`
+          const selected = selectedIds.includes(marker.id)
           return (
             <Tooltip
               key={marker.id}
@@ -39,15 +92,23 @@ function MarkerTimeline({ durationSec, markers, onSeek }) {
             >
               <button
                 type="button"
-                className="absolute top-1/2 z-10 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-500 shadow hover:scale-110 hover:bg-amber-400"
-                style={{ left }}
+                className={`absolute top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow hover:scale-110 ${
+                  selected
+                    ? 'h-4 w-4 border-sky-700 bg-amber-300 ring-2 ring-sky-500'
+                    : 'h-3.5 w-3.5 border-white bg-amber-500 hover:bg-amber-400'
+                }`}
+                style={{ left: leftOf(marker.time_sec) }}
                 aria-label={marker.note}
-                onClick={() => onSeek?.(marker.time_sec)}
+                aria-pressed={selected}
+                onClick={() => onToggle?.(marker.id)}
               />
             </Tooltip>
           )
         })}
       </div>
+      <p className="mt-2 text-xs text-gray-500">
+        {zh('点两个黄点，导出它们之间的片段。', 'Select two markers to export the span between them.')}
+      </p>
     </div>
   )
 }
@@ -63,6 +124,11 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
   const [editTimeInput, setEditTimeInput] = useState('')
   const [editNoteInput, setEditNoteInput] = useState('')
   const [deletingId, setDeletingId] = useState(null)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [confirmingExport, setConfirmingExport] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportResult, setExportResult] = useState(null)
+  const [revealing, setRevealing] = useState(false)
 
   const open = Boolean(video?.id)
   const title = useMemo(() => getVideoDisplayName(video), [video])
@@ -89,6 +155,10 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
     setNoteInput('')
     setEditingId(null)
     setDeletingId(null)
+    setSelectedIds([])
+    setConfirmingExport(false)
+    setExporting(false)
+    setExportResult(null)
     reload()
     return undefined
   }, [open, reload])
@@ -168,11 +238,86 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
     try {
       await deleteVideoMarker(video.id, markerId)
       setItems((prev) => prev.filter((item) => item.id !== markerId))
+      setSelectedIds((prev) => prev.filter((id) => id !== markerId))
       if (editingId === markerId) cancelEdit()
     } catch (err) {
       setError(err?.message || zh('删除失败', 'Failed to delete marker'))
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  const toggleClipEndpoint = (markerId) => {
+    setConfirmingExport(false)
+    setExportResult(null)
+    setError('')
+    setSelectedIds((prev) => {
+      if (prev.includes(markerId)) return prev.filter((id) => id !== markerId)
+      if (prev.length < 2) return [...prev, markerId]
+      return [prev[0], markerId]
+    })
+  }
+
+  const selectedMarkers = selectedIds
+    .map((id) => items.find((item) => item.id === id))
+    .filter(Boolean)
+  const orderedSelection = [...selectedMarkers].sort(
+    (a, b) => a.time_sec - b.time_sec || a.id - b.id
+  )
+  const clipStart = orderedSelection.length === 2 ? orderedSelection[0] : null
+  const clipEnd = orderedSelection.length === 2 ? orderedSelection[1] : null
+  const clipSpanSec = clipStart && clipEnd ? clipEnd.time_sec - clipStart.time_sec : 0
+  const estimatedBytes =
+    clipSpanSec > 0 ? estimateClipBytes(video?.size, durationSec, clipStart.time_sec, clipEnd.time_sec) : null
+  const warningLevel =
+    clipSpanSec > 0 ? clipWarningLevel(clipSpanSec, estimatedBytes, video?.size) : 'unknown'
+  const estimatedLabel = estimatedBytes == null ? '' : formatClipSize(estimatedBytes)
+  const halfFile =
+    estimatedBytes != null && Number(video?.size) > 0 && estimatedBytes > Number(video.size) * 0.5
+
+  const handleExport = async () => {
+    if (!video?.id || !clipStart || !clipEnd || clipSpanSec <= 0 || exporting) return
+    setExporting(true)
+    setError('')
+    try {
+      const result = await exportVideoClip(video.id, {
+        startSec: clipStart.time_sec,
+        endSec: clipEnd.time_sec,
+      })
+      setExportResult(result)
+      setConfirmingExport(false)
+    } catch (err) {
+      if (err?.code === 'insufficient_disk') {
+        const need = formatClipSize(err.estimatedSize)
+        const avail = formatClipSize(err.available)
+        setError(
+          need && avail
+            ? zh(
+                `磁盘剩余空间可能不够。预计需要 ${need}，当前可用 ${avail}。`,
+                `Not enough free disk space. About ${need} is needed, ${avail} is free.`
+              )
+            : zh('磁盘剩余空间可能不够。', 'Not enough free disk space.')
+        )
+      } else if (err?.code === 'ffmpeg_not_found') {
+        setError(zh('找不到 ffmpeg，无法导出。', 'ffmpeg was not found.'))
+      } else {
+        setError(err?.message || zh('导出片段失败', 'Failed to export clip'))
+      }
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleRevealExport = async () => {
+    if (!exportResult?.path || revealing) return
+    setRevealing(true)
+    setError('')
+    try {
+      await revealVideoLocation({ path: exportResult.path, dirPath: exportResult.dir_path })
+    } catch (err) {
+      setError(err?.message || zh('打开所在位置失败', 'Failed to reveal file'))
+    } finally {
+      setRevealing(false)
     }
   }
 
@@ -191,8 +336,8 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
             </p>
             <p className="mt-1 text-xs text-gray-400">
               {zh(
-                '提示：用 MPV 播放时按 M，直接在播放器内填写说明并保存；新标记会立即显示在进度条上。',
-                'Tip: while playing with MPV, press M to enter a note in the player. The new marker appears on the seekbar immediately.'
+                '提示：用 MPV 播放时按 M 打点。回到这里点两个黄点，可以导出它们之间的片段。',
+                'Tip: press M while playing in MPV to mark a time. Back here, select two markers to export the span between them.'
               )}
             </p>
           </div>
@@ -208,11 +353,124 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
           {items.length > 0 ? (
-            <MarkerTimeline
-              durationSec={durationSec}
-              markers={items}
-              onSeek={(timeSec) => onPlayAtTime?.(video, timeSec)}
-            />
+            <div className="space-y-3">
+              <MarkerTimeline
+                durationSec={durationSec}
+                markers={items}
+                selectedIds={selectedIds}
+                clipStart={clipStart}
+                clipEnd={clipEnd}
+                onToggle={toggleClipEndpoint}
+              />
+              {clipStart && clipEnd ? (
+                <div
+                  className={`rounded-lg border p-3 text-sm ${
+                    warningLevel === 'large'
+                      ? 'border-red-200 bg-red-50 text-red-900'
+                      : warningLevel === 'medium'
+                        ? 'border-amber-200 bg-amber-50 text-amber-950'
+                        : 'border-gray-200 bg-white text-gray-800'
+                  }`}
+                >
+                  <div className="font-medium">
+                    {formatPlaybackTime(clipStart.time_sec)} → {formatPlaybackTime(clipEnd.time_sec)}
+                    <span className="ml-2 font-normal text-gray-600">
+                      ({zh('约', 'about')} {formatPlaybackTime(clipSpanSec)})
+                    </span>
+                  </div>
+                  {clipSpanSec <= 0 ? (
+                    <p className="mt-1 text-xs">{zh('两个标记时间相同，无法导出。', 'The two markers share the same time.')}</p>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-xs leading-relaxed">
+                        {estimatedLabel
+                          ? zh(`大约 ${estimatedLabel}。`, `About ${estimatedLabel}.`)
+                          : zh('无法估计大小，导出时间取决于原片。', 'Size cannot be estimated; export time depends on the source file.')}
+                        {warningLevel === 'medium'
+                          ? zh(
+                              ' 文件较大，复制大约需要几十秒，请确认磁盘还有这么多空闲空间。',
+                              ' This file is fairly large and may take a while to copy. Make sure there is enough free disk space.'
+                            )
+                          : ''}
+                        {warningLevel === 'large'
+                          ? zh(
+                              halfFile
+                                ? ' 占全片一半以上。复制会比较久，并占用同样大小的磁盘。'
+                                : ' 复制会比较久，并占用同样大小的磁盘。',
+                              halfFile
+                                ? ' This is more than half the file. Copying will take a while and use about this much disk space.'
+                                : ' Copying will take a while and use about this much disk space.'
+                            )
+                          : ''}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-500">
+                        {zh(
+                          '直接复制原片，不重新编码。起点会对齐到前一个关键帧，开头可能略早几秒。',
+                          'The clip is copied without re-encoding. The start snaps to the previous keyframe and may begin a few seconds early.'
+                        )}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {confirmingExport ? (
+                          <button
+                            type="button"
+                            onClick={handleExport}
+                            disabled={exporting}
+                            className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-60"
+                          >
+                            {exporting
+                              ? zh('导出中…', 'Exporting...')
+                              : warningLevel === 'large'
+                                ? zh('仍要导出', 'Export anyway')
+                                : zh('确认导出', 'Confirm export')}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setError('')
+                              setExportResult(null)
+                              setConfirmingExport(true)
+                            }}
+                            disabled={exporting}
+                            className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-700 disabled:opacity-60"
+                          >
+                            {zh('导出', 'Export')}
+                          </button>
+                        )}
+                        {confirmingExport ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingExport(false)}
+                            disabled={exporting}
+                            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                          >
+                            {zh('取消', 'Cancel')}
+                          </button>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : selectedIds.length === 1 ? (
+                <p className="text-xs text-gray-500">
+                  {zh('再点一个黄点，导出两点之间。', 'Select one more marker to export the span between them.')}
+                </p>
+              ) : null}
+              {exportResult?.path ? (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
+                  <div className="font-medium">{zh('已导出', 'Exported')}</div>
+                  <p className="mt-1 break-all text-xs">{exportResult.path}</p>
+                  <button
+                    type="button"
+                    onClick={handleRevealExport}
+                    disabled={revealing}
+                    className="mt-2 rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-xs font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-60"
+                  >
+                    {revealing ? zh('正在打开…', 'Opening...') : zh('打开所在位置', 'Show in folder')}
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           <form onSubmit={handleCreate} className="space-y-3 rounded-lg border border-gray-200 p-3">
@@ -255,7 +513,9 @@ export default function VideoMarkersModal({ video, onClose, onPlayAtTime }) {
             {items.map((marker) => (
               <li
                 key={marker.id}
-                className="rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm"
+                className={`rounded-lg border bg-white px-3 py-2 shadow-sm ${
+                  selectedIds.includes(marker.id) ? 'border-sky-400' : 'border-gray-200'
+                }`}
               >
                 {editingId === marker.id ? (
                   <div className="space-y-2">

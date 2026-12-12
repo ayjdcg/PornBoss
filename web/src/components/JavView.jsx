@@ -57,6 +57,7 @@ export default function JavView({
   onAddJavToCollection,
   onRemoveFromCurrentCollection,
   onDeleteMetadata,
+  onLinkLocalVideo,
   waterfallMode,
   onWaterfallModeChange,
   onLoadMore,
@@ -255,6 +256,7 @@ export default function JavView({
             onToggleJavSelect={onToggleJavSelect}
             onAddJavToCollection={onAddJavToCollection}
             onDeleteMetadata={onDeleteMetadata}
+            onLinkLocalVideo={onLinkLocalVideo}
           />
         </div>
       )}

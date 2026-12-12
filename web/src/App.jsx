@@ -25,6 +25,8 @@ import {
   removeJavsFromCollection,
   analyzeCollection,
   deleteJavMetadata,
+  pickVideoFile,
+  linkJavLocalVideo,
 } from '@/api'
 import CollectionPickerModal from '@/components/CollectionPickerModal'
 import CreateCollectionModal from '@/components/CreateCollectionModal'
@@ -67,6 +69,55 @@ const normalizeDefaultPlayer = (value) =>
     ? 'system'
     : 'mpv'
 
+const linkLocalVideoErrorText = (error) => {
+  switch (error?.reason) {
+    case 'outside_library':
+      return zh(
+        '这个文件不在已添加的片库目录里。请先放进片库目录再链接。',
+        'This file is outside a library directory. Put it in a library folder first.'
+      )
+    case 'not_video':
+      return zh('这不是可识别的视频文件', 'This file is not a recognized video')
+    case 'missing_file':
+      return zh('找不到这个文件', 'File not found')
+    case 'scan_in_progress':
+      return zh('这个片库目录正在同步，请稍后再试', 'That library folder is syncing. Try again shortly.')
+    case 'probe_failed':
+      return zh('读取视频信息失败', 'Failed to read video metadata')
+    case 'not_found':
+    case 'deleted':
+      return zh('找不到这条图鉴', 'Catalog entry not found')
+    default:
+      return error?.message || zh('链接视频失败', 'Failed to link video')
+  }
+}
+
+const linkLocalVideoConfirmText = (item, info) => {
+  const code = String(item?.code || '').trim() || zh('当前番号', 'this code')
+  const lines = []
+  if (info?.already_linked) {
+    const existing = String(info.existing_code || '').trim()
+    lines.push(
+      existing
+        ? zh(`这个文件已经挂在 ${existing} 上`, `This file is already linked to ${existing}`)
+        : zh('这个文件已经挂在另一条图鉴上', 'This file is already linked to another entry')
+    )
+  }
+  if (info?.code_mismatch) {
+    const detected = (Array.isArray(info.detected_codes) ? info.detected_codes : [])
+      .map((value) => String(value || '').trim())
+      .filter(Boolean)
+      .join(zh('、', ', '))
+    lines.push(
+      detected
+        ? zh(`文件名更像 ${detected}，不是 ${code}`, `The filename looks like ${detected}, not ${code}`)
+        : zh(`文件名里没有识别到 ${code}`, `The filename does not contain ${code}`)
+    )
+  }
+  lines.push(zh('仍然链接到这条图鉴吗？', 'Link it to this entry anyway?'))
+  return lines.join('\n')
+}
+
 const normalizeInitialViewMode = (value) => {
   const mode = String(value || '')
     .trim()
@@ -83,6 +134,7 @@ export default function App() {
   const browserHistoryIndexRef = useRef(0)
   const browserHistoryMaxRef = useRef(0)
   const pendingVideoTagIdsRef = useRef(null)
+  const linkLocalVideoLock = useRef(false)
   const {
     page,
     pageSize,
@@ -2360,6 +2412,43 @@ export default function App() {
     [loadJavs]
   )
 
+  const handleLinkLocalVideo = useCallback(
+    async (item) => {
+      const id = Number(item?.id)
+      if (!Number.isFinite(id) || id <= 0) return
+      if (linkLocalVideoLock.current) return
+      linkLocalVideoLock.current = true
+      try {
+        let picked
+        try {
+          picked = await pickVideoFile()
+        } catch (e) {
+          if (e?.reason === 'canceled') return
+          throw e
+        }
+        const path = String(picked?.path || '').trim()
+        if (!path) return
+        try {
+          await linkJavLocalVideo(id, { path, force: false })
+        } catch (e) {
+          if (e?.reason !== 'needs_confirm') throw e
+          const ok = window.confirm(linkLocalVideoConfirmText(item, e.confirm))
+          if (!ok) return
+          await linkJavLocalVideo(id, { path, force: true })
+        }
+        loadJavs({ force: true })
+        loadVideos({ force: true })
+      } catch (e) {
+        useStore.setState({
+          javError: linkLocalVideoErrorText(e),
+        })
+      } finally {
+        linkLocalVideoLock.current = false
+      }
+    },
+    [loadJavs, loadVideos]
+  )
+
   const handleToggleMode = () => {
     if (viewMode === 'video') {
       handleSwitchToJav()
@@ -2859,6 +2948,7 @@ export default function App() {
                 onOpenAddToCollection={() => openCollectionPicker(javSelectedIds)}
                 onAddJavToCollection={handleAddSingleJavToCollection}
                 onRemoveFromCurrentCollection={handleRemoveFromCurrentCollection}
+                onLinkLocalVideo={handleLinkLocalVideo}
               />
             </div>
           ) : javTab === 'series' ? (
@@ -2940,6 +3030,7 @@ export default function App() {
               onOpenAddToCollection={() => openCollectionPicker(javSelectedIds)}
               onAddJavToCollection={handleAddSingleJavToCollection}
               onDeleteMetadata={handleDeleteJavMetadata}
+              onLinkLocalVideo={handleLinkLocalVideo}
               waterfallMode={waterfallModes.jav}
               onWaterfallModeChange={(enabled) => setWaterfallMode('jav', enabled)}
               onLoadMore={loadMoreJavs}

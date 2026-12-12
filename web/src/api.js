@@ -321,6 +321,23 @@ export async function deleteVideoMarker(videoId, markerId) {
   }
 }
 
+export async function exportVideoClip(videoId, { startSec, endSec }) {
+  const res = await fetch(`/videos/${videoId}/clips`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ start_sec: startSec, end_sec: endSec }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const error = new Error(data?.error || zh('导出片段失败', 'Failed to export clip'))
+    error.code = data?.code || ''
+    error.estimatedSize = data?.estimated_size
+    error.available = data?.available
+    throw error
+  }
+  return data
+}
+
 // Directories
 export async function fetchDirectories() {
   const res = await fetch('/directories')
@@ -377,6 +394,38 @@ export async function syncDirectories({ onProgress } = {}) {
       throw new Error(zh('同步任务已中断', 'Directory sync was interrupted'))
     }
   }
+}
+
+export async function pickVideoFile() {
+  const res = await fetch('/videos/pick', { method: 'POST' })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}))
+    const error = new Error(err.error || zh('选择视频失败', 'Failed to choose video'))
+    error.reason = err.reason || ''
+    throw error
+  }
+  return res.json()
+}
+
+export async function linkJavLocalVideo(id, { path, force = false } = {}) {
+  const res = await fetch(`/jav/${encodeURIComponent(id)}/link-video`, {
+    method: 'POST',
+    headers: jsonHeaders,
+    body: JSON.stringify({ path, force: Boolean(force) }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 409 && data.needs_confirm) {
+    const error = new Error(data.error || 'confirmation required')
+    error.reason = 'needs_confirm'
+    error.confirm = data
+    throw error
+  }
+  if (!res.ok) {
+    const error = new Error(data.error || zh('链接视频失败', 'Failed to link video'))
+    error.reason = data.reason || ''
+    throw error
+  }
+  return data
 }
 
 export async function pickDirectory() {

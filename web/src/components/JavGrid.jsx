@@ -16,6 +16,7 @@ import CollectionsOutlinedIcon from '@mui/icons-material/CollectionsOutlined'
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined'
 import SearchIcon from '@mui/icons-material/Search'
 import VideocamOutlinedIcon from '@mui/icons-material/VideocamOutlined'
+import LinkIcon from '@mui/icons-material/Link'
 
 import { fetchJavIdolPreview } from '@/api'
 import JavCodeInsightModal from '@/components/JavCodeInsightModal'
@@ -98,6 +99,7 @@ export default function JavGrid({
   onToggleJavSelect,
   onAddJavToCollection,
   onDeleteMetadata,
+  onLinkLocalVideo,
 }) {
   const directoryIds = useStore(directoryQueryIds)
   const javMetadataLanguage = useStore((state) =>
@@ -192,6 +194,7 @@ export default function JavGrid({
             onToggleSelect={onToggleJavSelect}
             onAddToCollection={onAddJavToCollection}
             onDeleteMetadata={onDeleteMetadata}
+            onLinkLocalVideo={onLinkLocalVideo}
             onAskAi={(item) => {
               const c = String(item?.code || '').trim()
               if (c) setCodeInsightCode(c)
@@ -666,6 +669,7 @@ function JavCard({
   onToggleSelect,
   onAddToCollection,
   onDeleteMetadata,
+  onLinkLocalVideo,
   onAskAi,
 }) {
   const primaryVideo = useMemo(() => (item?.videos || [])[0], [item])
@@ -1305,6 +1309,21 @@ function JavCard({
                 className={`h-6 w-6 text-indigo-700 ${collectionNames.length ? 'ring-1 ring-emerald-400/90 ring-offset-1' : ''}`}
               >
                 <LibraryBooksOutlinedIcon fontSize="inherit" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          {item?.metadata_only && typeof onLinkLocalVideo === 'function' && Number(item?.id) > 0 ? (
+            <Tooltip title={zh('链接本地视频', 'Link a local video')}>
+              <IconButton
+                size="small"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onLinkLocalVideo(item)
+                }}
+                aria-label={zh('链接本地视频', 'Link a local video')}
+                className="h-6 w-6 text-sky-700"
+              >
+                <LinkIcon fontSize="inherit" />
               </IconButton>
             </Tooltip>
           ) : null}

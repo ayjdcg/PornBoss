@@ -20,6 +20,16 @@ var (
 	dirScanActive              = map[int64]*directoryScanSession{}
 )
 
+func directoryScanBusy(id int64) bool {
+	if id <= 0 {
+		return false
+	}
+	dirScanMu.Lock()
+	defer dirScanMu.Unlock()
+	_, ok := dirScanActive[id]
+	return ok
+}
+
 type directoryScanSession struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
